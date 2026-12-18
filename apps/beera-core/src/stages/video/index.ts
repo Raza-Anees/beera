@@ -1,6 +1,7 @@
 // The stages of a "video" job: a real short from an idea typed in by hand (Phase 2), checked by the
 // quality checks (Phase 3). Each stage reads what the earlier stages left in the job folder, runs one
 // tool, checks what it made, and returns a small result that also feeds manifest.json.
+import { shotListFromIdea } from "../../creative.ts";
 import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync, fstatSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,7 +20,9 @@ export { PROFILES };
 
 // ---------------------------------------------------------------- 1. script and shot list
 export const script: StageFn = async (ctx) => {
-  const r = Idea.safeParse(ctx.input.idea);
+  // an approved idea (Phase 4): the language model writes the shot list first, then the same checks run
+  const raw = ctx.input.idea === undefined && ctx.input.options?.from_idea ? await shotListFromIdea(ctx) : ctx.input.idea;
+  const r = Idea.safeParse(raw);
   if (!r.success) {
     const lines = r.error.issues.map((i) => `${i.path.join(".") || "idea"}: ${i.message}`);
     throw new BeeraError("bad_input", `The idea has problems:\n${lines.join("\n")}`);

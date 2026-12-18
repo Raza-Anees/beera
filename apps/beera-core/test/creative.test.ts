@@ -1,0 +1,196 @@
+// Phase 4: ideas from a language model, checked by the gate, approved into a video job, and written into
+// a shot list. A fake model stands in for Ollama, so these run without it.
+import { describe, expect, it } from "vitest";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { EXAMPLE_IDEA, GameProfile, Idea, type IdeaDraft, type Job, type NewJob, type Stage } from "@beera/shared";
+import type { LlmAnswer, LlmProvider, LlmRequest } from "../src/llm.ts";
+import { providerFor } from "../src/llm.ts";
+import { askJson, ideation, shotListFromIdea, shotListProblems, uniqueness } from "../src/creative.ts";
+import { stageDir, type StageContext } from "../src/runner.ts";
+import { REPO } from "../src/config.ts";
+import { tempHome } from "./helpers.ts";
+
+/** Answers from a list, and embeddings from word counts (similar words, similar meaning). */
+class FakeLlm implements LlmProvider {
+  name = "fake";
+  model = "fake-7b";
+  embedModel = "fake-embed";
+  price = { input: 0, output: 0 };
+  asked: LlmRequest[] = [];
+  answers: string[];
+  constructor(answers: string[]) {
+    this.answers = answers;
+  }
+  async chat(req: LlmRequest): Promise<LlmAnswer> {
+    this.asked.push(structuredClone({ ...req, signal: undefined }));
+    const text = this.answers.shift();
+    if (text === undefined) throw new Error("the fake model has no more answers");
+    return { text, input_tokens: 100, output_tokens: 50, ms: 5, model: this.model };
+  }
+  async embed(texts: string[]) {
+    return texts.map((t) => {
+      const v = new Array(64).fill(0);
+      for (const w of t.toLowerCase().match(/[a-z]+/g) ?? []) {
+        let h = 0;
+        for (const c of w) h = (h * 31 + c.charCodeAt(0)) % 64;
+        v[h] += 1;
+      }
+      return v;
+    });
+  }
+}
+
+const recipe = (over: Partial<IdeaDraft["recipe"]> = {}): IdeaDraft["recipe"] => ({
+  hook_type: "danger_reveal", structure: "story", opening_shot: "push in on steve at sunset", camera_language: "slow pushes",
+  pacing: "steady", narration_style: "dry and funny", music_mood: "tense", grade_preset: "vivid",
+  caption_style: "bold-outline-yellow-active", cta_type: "follow for part two", thumbnail_style: "big face and torch",
+  title_pattern: "the last x", ...over,
+});
+
+const draft = (title: string[], words: string, over: Partial<IdeaDraft["recipe"]> = {}): IdeaDraft => ({
+  title_lines: title,
+  hook: { visual: `${words} in the first second`, text: title[0]!, hook_type: over.hook_type ?? "danger_reveal" },
+  premise: `A short story where ${words}.`,
+  beats: [1, 2, 3, 4, 5].map((i) => ({ text: `${words} part ${i}`, on_screen: `${words} shot ${i}` })),
+  recipe: recipe(over),
+  why_better: "It has a clearer hook than the last batch.",
+});
+
+const minecraft = GameProfile.parse({ name: "Minecraft", slug: "minecraft", genre: "sandbox", formats_enabled: ["short_30"],
+  bible: { core_loop: "Explore, build, survive the night.", mechanics: ["zombies burn in daylight unless shaded or in rain"] } });
+
+async function setup() {
+  const { Core } = await import("../src/core.ts");
+  const home = tempHome();
+  const core = new Core(home.dir);
+  const ctxFor = (job: Job, name: string, llm: LlmProvider): StageContext & { lines: string[] } => {
+    const folder = (n: string) => {
+      const s = job.stages.find((x) => x.name === n);
+      return s ? stageDir(job.folder, s.idx, n) : path.join(job.folder, n);
+    };
+    const dir = folder(name);
+    mkdirSync(dir, { recursive: true });
+    const lines: string[] = [];
+    return {
+      job, stage: { name, idx: 0 } as Stage, input: core.queue.input(job.id) as NewJob, attempt: 1, dir,
+      signal: new AbortController().signal, log: (l) => lines.push(l), progress: () => {},
+      env: { home: home.dir, repo: REPO, settings: () => core.settings(), tool: async () => "", versions: async () => ({}),
+        game: (s) => (s === "minecraft" ? minecraft : null), creative: core.creative, llm: () => llm },
+      outputs: {}, dirOf: folder, lines,
+    };
+  };
+  return { core, ctxFor, close: () => { core.db.$client.close(); home.cleanup(); } };
+}
+
+describe("asking the model for JSON", () => {
+  it("sends the problems back and logs every call", async () => {
+    const { core, close } = await setup();
+    try {
+      const llm = new FakeLlm(["Sure! Here it is: {not json", '```json\n{"n": 2}\n```', '{"n": 4}']);
+      const r = await askJson({
+        provider: llm, store: core.creative, budget: 0, messages: [{ role: "user", content: "a number" }],
+        schema: z.object({ n: z.number() }), prompt: "test@1", check: (v) => (v.n % 4 ? [`n must be a multiple of 4, not ${v.n}`] : []),
+      });
+      expect(r).toEqual({ value: { n: 4 }, tries: 3 });
+      expect(llm.asked[2]!.messages.at(-1)!.content).toMatch(/n must be a multiple of 4, not 2/);
+      expect(llm.asked[0]!.schema).toMatchObject({ type: "object" });
+      expect(core.creative.month().calls).toBe(3);
+    } finally {
+      close();
+    }
+  });
+
+  it("gives up after 3 tries with the last problems", async () => {
+    const { core, close } = await setup();
+    try {
+      const llm = new FakeLlm(['{"n":"a"}', '{"n":"b"}', '{"n":"c"}']);
+      await expect(askJson({ provider: llm, store: core.creative, budget: 0, messages: [], schema: z.object({ n: z.number() }), prompt: "t@1" }))
+        .rejects.toMatchObject({ kind: "tool_failed", message: expect.stringContaining("after 3 tries") });
+    } finally {
+      close();
+    }
+  });
+
+  it("refuses Claude, which costs money and is not set up", () => {
+    expect(() => providerFor({ provider: "claude", ollama_url: "", model: "x", embed_model: "y", monthly_budget_usd: 0 }))
+      .toThrow(/costs money/);
+  });
+});
+
+describe("an ideas job", () => {
+  it("writes ideas, turns away the near copy, and an approved idea becomes a video job", async () => {
+    const { core, ctxFor, close } = await setup();
+    try {
+      const job = core.createJob({ game: "minecraft", kind: "ideas", format: "short_30", title: "Ideas", options: { count: 3 } as never });
+      expect(job.stages.map((s) => s.name)).toEqual(["ideation", "uniqueness"]);
+      core.queue.cancel(job.id);
+      const ideas = [
+        draft(["THE LAST", "TORCH"], "steve has one torch and the night is coming fast"),
+        draft(["ONE TORCH", "LEFT"], "steve has one torch and the night is coming fast", { hook_type: "countdown" }),
+        draft(["GARY BUILDS", "A HOUSE"], "gary wants a cosy cottage with flowers and windows", { hook_type: "impossible_build", structure: "build" }),
+      ];
+      const llm = new FakeLlm([JSON.stringify({ ideas })]);
+      const out = await ideation(ctxFor(job, "ideation", llm));
+      expect(out).toMatchObject({ count: 3, prompt: "ideation@1", model: "fake-7b" });
+      const sent = llm.asked[0]!.messages.map((m) => m.content).join("\n");
+      expect(sent).toMatch(/zombies burn in daylight/);         // the game bible goes to the writer
+      expect(sent).not.toMatch(/\{\{\w+\}\}/);                    // every variable is filled
+
+      const gate = await uniqueness(ctxFor(job, "uniqueness", llm));
+      expect(gate).toEqual({ proposed: 2, duplicate: 1 });
+      const list = core.creative.list({ batch: job.id });
+      const copy = list.find((r) => r.draft.title_lines[0] === "ONE TORCH")!;
+      expect(copy.status).toBe("duplicate");
+      expect(copy.reasons.join(" ")).toMatch(/Too close to "THE LAST TORCH"/);
+
+      const first = list.find((r) => r.draft.title_lines[0] === "THE LAST")!;
+      expect(() => core.rejectIdea(first.id, "")).not.toThrow();      // the route asks for a reason; the store keeps it
+      const gary = list.find((r) => r.draft.title_lines[0] === "GARY BUILDS")!;
+      const approved = core.approveIdea(gary.id, "smoke");
+      expect(approved.status).toBe("approved");
+      const video = core.queue.job(approved.video_job!)!;
+      expect(video.kind).toBe("video");
+      expect(video.title).toBe("GARY BUILDS A HOUSE");
+      expect(core.queue.input(video.id).options).toMatchObject({ from_idea: gary.id, profile: "smoke" });
+      expect(() => core.approveIdea(gary.id)).toThrow(/already approved/);
+      core.queue.cancel(video.id);
+
+      // the script stage: the model writes the shot list; a zombie in daylight is sent back and fixed
+      const bad = structuredClone(EXAMPLE_IDEA) as any;
+      bad.beats[2].shots[1].time = "day";
+      const good = Idea.parse(EXAMPLE_IDEA);
+      const writer = new FakeLlm([JSON.stringify(bad), JSON.stringify(good)]);
+      const shot = await shotListFromIdea(ctxFor(video, "script", writer));
+      expect(Idea.parse(shot).beats.length).toBe(6);
+      expect(writer.asked[1]!.messages.at(-1)!.content).toMatch(/zombies burn in daylight/);
+      expect(core.creative.get(gary.id)!.status).toBe("used");
+      // a retry keeps the shot list it already has
+      expect(await shotListFromIdea(ctxFor(video, "script", new FakeLlm([])))).toEqual(shot);
+    } finally {
+      close();
+    }
+  });
+
+  it("knows the shot-list rules the schema can't say", () => {
+    const long = structuredClone(EXAMPLE_IDEA) as any;
+    long.beats[0].text = "go ".repeat(70).trim();
+    long.beats[1].text = "go ".repeat(70).trim();
+    expect(shotListProblems(Idea.parse(long), "short_30").join(" ")).toMatch(/Cut \d+ words/);
+    expect(shotListProblems(Idea.parse(EXAMPLE_IDEA), "short_30")).toEqual([]);
+  });
+});
+
+describe("the model status", () => {
+  it("says what is missing when Ollama is not running", async () => {
+    const { core, close } = await setup();
+    try {
+      core.saveSettings({ llm: { provider: "ollama", ollama_url: "http://127.0.0.1:9", model: "qwen2.5:7b", embed_model: "nomic-embed-text", monthly_budget_usd: 0 } });
+      const s = await core.llmStatus();
+      expect(s).toMatchObject({ running: false, ready: false, missing: ["qwen2.5:7b", "nomic-embed-text"], spent_this_month_usd: 0 });
+    } finally {
+      close();
+    }
+  });
+});

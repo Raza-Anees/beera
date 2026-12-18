@@ -2,7 +2,9 @@
 
 Control centre for the game-video pipeline. The full plan is in [docs/BUILD_SPEC.md](docs/BUILD_SPEC.md).
 
-**Status: Phase 3.** Type a video idea in the window and Beera makes the finished short. The steps are:
+**Status: Phase 4.** Beera writes ideas with a free local model (Ollama). She turns away the ones too
+close to earlier videos. Approve an idea and the model writes its shot list ([docs/PHASE4.md](docs/PHASE4.md)).
+Or type a video idea yourself. Either way Beera makes the finished short. The steps are:
 - voice and word timing
 - music
 - the 3D scene and the render

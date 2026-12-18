@@ -1,5 +1,21 @@
 # Changelog
 
+## Phase 4: Beera writes the ideas (2026-12-18)
+
+What works (details in docs/PHASE4.md):
+- **Ideas screen.** *Write 10 ideas* starts an `ideas` job. A free local model (Ollama) writes the ideas, and the uniqueness gate turns away the ones too close to earlier work. The checks are meaning, recipe, hook type and title.
+- **Approving an idea makes a video job.** The model writes the shot list, and the usual rules check it. Broken answers are sent back with their problems, up to 3 tries. Nothing is posted.
+- **Rejecting an idea needs a reason.** The next batch is told about it, along with your review notes.
+- **Every model call is logged** with its prompt version, tokens, time and cost. Settings > Models shows this month's calls and money ($0 with Ollama), and lets you choose the models.
+- **Claude is not set up.** Choosing it fails with a plain message instead of spending money.
+- **Database migration 3** adds the `ideas` and `llm_calls` tables. New routes: `GET /api/llm`, `GET /api/ideas`, `POST /api/ideas/:id/decide`.
+- **73 tests.** A fake model stands in for Ollama.
+
+Not done yet:
+- No run with a real model: Ollama isn't installed, and downloading it needs your OK.
+- No titles-and-tags stage.
+- No thumbnail variants with the picture-similarity check.
+
 ## Phase 3: quality checks, automatic re-runs, approval queue (2026-12-18)
 
 What works:

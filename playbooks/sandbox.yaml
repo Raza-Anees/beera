@@ -1,0 +1,28 @@
+# Genre playbook: sandbox (Minecraft and similar). A starting point; the learning loop (Phase 6) tunes it.
+# Editable data, not code (BUILD_SPEC.md section 8).
+genre: sandbox
+hooks:
+  - type: danger_reveal        # a threat appears in the first second ("Gary is right behind you")
+    example: "Close on Steve's face, a zombie's shadow falls across him. Text: ONE TORCH LEFT."
+  - type: impossible_build      # a build that looks too big, too fast, or too strange
+    example: "Wide on a castle made of one block type. Text: 1 BLOCK ONLY?"
+  - type: countdown             # a clock the story races against
+    example: "Sun touching the hills. Text: 10 SECONDS TO SUNSET."
+  - type: question              # a direct question the ending answers
+    example: "Steve stares at a creeper hissing. Text: RUN OR HIDE?"
+  - type: before_after          # the end state first, then how it got there
+    example: "A glowing village at night, cut to the empty field. Text: 5 MINUTES AGO..."
+structures: [story, challenge, countdown, before_after, journey, loop]
+pacing:
+  short_30: { cuts_per_minute: [16, 26], interrupt_every_s: [2, 4] }
+  short_60: { cuts_per_minute: [12, 22], interrupt_every_s: [2, 4] }
+  long: { rehook_every_s: [60, 90], chapters: [4, 8] }
+moments_that_work:
+  - a torch or block placed at the exact word it is named
+  - day turning to night (time-lapse) as a turning point
+  - a mob's reaction shot after the joke lands
+  - the ending loops back to the first frame
+avoid:
+  - slow pans over empty land in the first 5 seconds
+  - menus, inventories or text the game does not have
+  - zombies walking unharmed in full daylight

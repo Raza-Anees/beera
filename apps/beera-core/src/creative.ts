@@ -1,0 +1,358 @@
+// Phase 4, the creative engine (BUILD_SPEC.md section 7, stages 1 to 3):
+//   ideation    the language model writes a batch of ideas for one game
+//   uniqueness  the gate turns away ideas too close to earlier ideas, titles or recipes
+//   script      an approved idea becomes the Idea shot list the later stages follow exactly
+//
+// Every model call is logged in llm_calls with the prompt id@version, tokens, time and cost.
+// The model answers JSON against a schema; when the answer breaks a rule, the problems are sent
+// back to it, up to 3 tries, before the stage fails.
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import {
+  ACTIONS, CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, WEATHER,
+  maxWords, wordCount, type GameProfile, type IdeaRecord,
+} from "@beera/shared";
+import type { Db } from "./db.ts";
+import { now } from "./config.ts";
+import { BeeraError } from "./errors.ts";
+import { parseJsonAnswer, type LlmProvider, type Message } from "./llm.ts";
+import { fill, loadPrompt } from "./prompts.ts";
+import { GATE, closestTitle, gateReasons, ideaText, type Past } from "./uniqueness.ts";
+import type { StageContext, StageFn } from "./runner.ts";
+
+type Status = IdeaRecord["status"];
+type Row = {
+  id: string; game_slug: string; batch_job: string; format: string; status: string; draft_json: string;
+  reasons_json: string; similarity: number | null; embedding_json: string | null; video_job: string | null;
+  prompt: string; model: string; created_at: string; decided_at: string | null;
+};
+
+const toRecord = (r: Row): IdeaRecord => ({
+  id: r.id, game_slug: r.game_slug, batch_job: r.batch_job, format: r.format as IdeaRecord["format"],
+  status: r.status as Status, draft: JSON.parse(r.draft_json), reasons: JSON.parse(r.reasons_json),
+  similarity: r.similarity, video_job: r.video_job, prompt: r.prompt, model: r.model, created_at: r.created_at,
+});
+
+export type CallLog = {
+  job_id?: string | null; stage?: string | null; prompt: string; provider: string; model: string;
+  input_tokens?: number; output_tokens?: number; cost_usd?: number; ms?: number; ok: boolean; error?: string | null;
+};
+
+/** Ideas and model calls, kept in the Beera database. */
+export class CreativeStore {
+  private db: Db;
+  constructor(db: Db) {
+    this.db = db;
+  }
+  private get sql() {
+    return this.db.$client;
+  }
+
+  add(r: Omit<IdeaRecord, "id" | "created_at">, vec: number[] | null): IdeaRecord {
+    const id = `idea-${now().slice(0, 10).replace(/-/g, "")}-${randomBytes(3).toString("hex")}`;
+    const at = now();
+    this.sql.prepare(`INSERT INTO ideas (id, game_slug, batch_job, format, status, draft_json, reasons_json, similarity,
+      embedding_json, video_job, prompt, model, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      id, r.game_slug, r.batch_job, r.format, r.status, JSON.stringify(r.draft), JSON.stringify(r.reasons), r.similarity,
+      vec ? JSON.stringify(vec) : null, r.video_job, r.prompt, r.model, at);
+    return { ...r, id, created_at: at };
+  }
+
+  get(id: string): IdeaRecord | null {
+    const r = this.sql.prepare("SELECT * FROM ideas WHERE id = ?").get(id) as Row | undefined;
+    return r ? toRecord(r) : null;
+  }
+
+  list(q: { status?: string; game?: string; batch?: string; limit?: number } = {}): IdeaRecord[] {
+    const where: string[] = [], args: unknown[] = [];
+    if (q.status) { where.push("status = ?"); args.push(q.status); }
+    if (q.game) { where.push("game_slug = ?"); args.push(q.game); }
+    if (q.batch) { where.push("batch_job = ?"); args.push(q.batch); }
+    const rows = this.sql.prepare(`SELECT * FROM ideas ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+      ORDER BY created_at DESC, id LIMIT ?`).all(...args, q.limit ?? 100) as Row[];
+    return rows.map(toRecord);
+  }
+
+  decide(id: string, status: Status, reasons: string[] | null, videoJob: string | null = null) {
+    const r = this.get(id);
+    if (!r) throw new BeeraError("bad_input", `No idea ${id}.`);
+    this.sql.prepare("UPDATE ideas SET status = ?, reasons_json = ?, video_job = COALESCE(?, video_job), decided_at = ? WHERE id = ?")
+      .run(status, JSON.stringify(reasons ?? r.reasons), videoJob, now(), id);
+    return this.get(id)!;
+  }
+
+  /** What the gate compares against: earlier ideas of the game (with their meaning) and the videos made from them. */
+  past(game: string): Past[] {
+    const rows = this.sql.prepare(`SELECT * FROM ideas WHERE game_slug = ? AND status IN ('proposed','approved','used')
+      ORDER BY created_at DESC LIMIT 500`).all(game) as Row[];
+    return rows.map((r) => {
+      const d = JSON.parse(r.draft_json) as z.infer<typeof IdeaDraft>;
+      const made = r.status === "approved" || r.status === "used";
+      return {
+        id: r.id, title: d.title_lines.join(" "), text: ideaText(d), created_at: r.created_at,
+        // only videos count for the recipe and hook rules; waiting ideas only count for meaning
+        recipe: made ? d.recipe : null,
+        vec: r.embedding_json ? (JSON.parse(r.embedding_json) as number[]) : undefined,
+      };
+    });
+  }
+
+  /** Every title used by this game: video jobs and ideas that were not turned away. */
+  usedTitles(game: string): string[] {
+    const jobs = this.sql.prepare("SELECT title FROM jobs WHERE game_slug = ? AND kind = 'video' ORDER BY created_at DESC LIMIT 300")
+      .all(game) as { title: string }[];
+    const ideas = this.past(game).map((p) => p.title);
+    return [...new Set([...jobs.map((j) => j.title), ...ideas])];
+  }
+
+  /** The newest videos of the game, for the writer to know what the channel already made. */
+  recentVideos(game: string, limit = 10) {
+    return this.sql.prepare(`SELECT id, title, status, review_status, review_notes, created_at FROM jobs
+      WHERE game_slug = ? AND kind = 'video' ORDER BY created_at DESC LIMIT ?`).all(game, limit) as
+      { id: string; title: string; status: string; review_status: string; review_notes: string; created_at: string }[];
+  }
+
+  log(c: CallLog) {
+    this.sql.prepare(`INSERT INTO llm_calls (at, job_id, stage, prompt, provider, model, input_tokens, output_tokens, cost_usd, ms, ok, error)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(now(), c.job_id ?? null, c.stage ?? null, c.prompt, c.provider, c.model,
+      c.input_tokens ?? 0, c.output_tokens ?? 0, c.cost_usd ?? 0, c.ms ?? 0, c.ok ? 1 : 0, c.error ?? null);
+  }
+
+  /** Money spent on model calls since the first of this month (local models cost nothing). */
+  month(): { usd: number; calls: number } {
+    const start = `${now().slice(0, 7)}-01`;
+    const r = this.sql.prepare("SELECT COALESCE(SUM(cost_usd),0) AS usd, COUNT(*) AS calls FROM llm_calls WHERE at >= ?").get(start) as
+      { usd: number; calls: number };
+    return { usd: Number(r.usd.toFixed(4)), calls: r.calls };
+  }
+}
+
+// ---------------------------------------------------------------- asking for JSON
+export type Ask<T> = {
+  provider: LlmProvider;
+  store: CreativeStore;
+  budget: number;
+  messages: Message[];
+  schema: z.ZodType<T>;
+  prompt: string;                       // "ideation@1"
+  check?: (value: T) => string[];       // rules the schema can't say; each problem is sent back to the model
+  tries?: number;
+  temperature?: number;
+  job?: string;
+  stage?: string;
+  signal?: AbortSignal;
+  log?: (line: string) => void;
+};
+
+const issues = (e: z.ZodError) => e.issues.slice(0, 12).map((i) => `${i.path.join(".") || "answer"}: ${i.message}`);
+
+/** Ask the model for JSON that passes the schema and the checks, sending the problems back up to `tries` times. */
+export async function askJson<T>(a: Ask<T>): Promise<{ value: T; tries: number }> {
+  const tries = a.tries ?? 3;
+  const messages = [...a.messages];
+  const jsonSchema = z.toJSONSchema(a.schema, { io: "input", unrepresentable: "any" });
+  let last: string[] = [];
+  for (let t = 1; t <= tries; t++) {
+    if (a.provider.price.input + a.provider.price.output > 0 && a.store.month().usd >= a.budget) {
+      throw new BeeraError("out_of_budget", `This month's model budget ($${a.budget}) is used up.`,
+        { hint: "Raise it in Settings > Models, or switch to Ollama, which is free.", retryable: false });
+    }
+    const base = { job_id: a.job, stage: a.stage, prompt: a.prompt, provider: a.provider.name, model: a.provider.model };
+    let answer;
+    try {
+      answer = await a.provider.chat({ messages, schema: jsonSchema, temperature: a.temperature, signal: a.signal });
+    } catch (e) {
+      a.store.log({ ...base, ok: false, error: (e as Error).message.slice(0, 500) });
+      throw e;
+    }
+    const cost = (answer.input_tokens * a.provider.price.input + answer.output_tokens * a.provider.price.output) / 1e6;
+    let problems: string[];
+    let value: T | undefined;
+    try {
+      const r = a.schema.safeParse(parseJsonAnswer(answer.text));
+      if (r.success) {
+        value = r.data;
+        problems = a.check ? a.check(r.data) : [];
+      } else problems = issues(r.error);
+    } catch (e) {
+      problems = [(e as Error).message];
+    }
+    a.store.log({ ...base, input_tokens: answer.input_tokens, output_tokens: answer.output_tokens, cost_usd: cost, ms: answer.ms,
+      ok: problems.length === 0, error: problems.length ? problems.join(" | ").slice(0, 500) : null });
+    a.log?.(`${a.prompt} try ${t}: ${answer.output_tokens} tokens in ${(answer.ms / 1000).toFixed(1)}s` +
+      (problems.length ? `, ${problems.length} problem(s): ${problems.slice(0, 3).join("; ")}` : ", ok"));
+    if (!problems.length && value !== undefined) return { value, tries: t };
+    last = problems;
+    messages.push({ role: "assistant", content: answer.text },
+      { role: "user", content: `Your answer has these problems:\n- ${problems.join("\n- ")}\nAnswer again with the whole JSON, fixed.` });
+  }
+  throw new BeeraError("tool_failed", `The model's answer still broke the rules after ${tries} tries:\n${last.join("\n")}`,
+    { hint: "Retry, or choose a bigger model in Settings > Models." });
+}
+
+// ---------------------------------------------------------------- what the writer is told
+const lines = (xs: string[], empty = "none yet") => (xs.length ? xs.map((x) => `- ${x}`).join("\n") : empty);
+
+function readPlaybook(repo: string, game: GameProfile) {
+  for (const name of [game.slug, game.genre]) {
+    const f = path.join(repo, "playbooks", `${name}.yaml`);
+    if (existsSync(f)) return readFileSync(f, "utf8");
+  }
+  return "none";
+}
+
+function bibleText(game: GameProfile) {
+  return JSON.stringify(game.bible, null, 1);
+}
+
+function need<T>(v: T | undefined | null, what: string): T {
+  if (v === undefined || v === null) throw new BeeraError("internal", `${what} is not available in this runner.`);
+  return v;
+}
+
+function creative(ctx: StageContext) {
+  return { store: need(ctx.env.creative, "The ideas store"), provider: need(ctx.env.llm, "The language model")() };
+}
+
+/** Rules for a shot list that the schema can't express (the same ones the script stage enforces). */
+export function shotListProblems(idea: Idea, format: string) {
+  const p: string[] = [];
+  const ft = FORMAT_TIMING[format as keyof typeof FORMAT_TIMING];
+  if (ft) {
+    const words = wordCount(idea), limit = maxWords(format as keyof typeof FORMAT_TIMING, idea.beats.length, idea.voice_speed);
+    if (words > limit) p.push(`The narration has ${words} words; at most ${limit} fit. Cut ${words - limit} words.`);
+  }
+  idea.beats.forEach((b, i) => b.shots.forEach((s, k) => {
+    if (s.subject === "zombie" && s.time === "day" && s.weather !== "rain") {
+      p.push(`beats.${i}.shots.${k}: zombies burn in daylight in Minecraft; use dawn, sunset, night or rain.`);
+    }
+  }));
+  return p;
+}
+
+// ---------------------------------------------------------------- stage 1: ideation
+export const ideation: StageFn = async (ctx) => {
+  const { store, provider } = creative(ctx);
+  const game = ctx.env.game(ctx.job.game_slug);
+  if (!game) throw new BeeraError("bad_input", `The game "${ctx.job.game_slug}" has no valid profile.`);
+  const format = ctx.job.format;
+  const count = ctx.input.options?.count ?? 10;
+  const out = path.join(ctx.dir, "drafts.json");
+  if (existsSync(out)) {
+    const kept = JSON.parse(readFileSync(out, "utf8"));
+    ctx.log(`kept the ${kept.drafts.length} ideas written on an earlier try`);
+    return { count: kept.drafts.length, prompt: kept.prompt, model: kept.model };
+  }
+  const prompt = loadPrompt(ctx.env.repo, "ideation");
+  const recent = store.recentVideos(game.slug);
+  const rejected = store.list({ game: game.slug, status: "rejected", limit: 20 }).map((r) => `${r.draft.title_lines.join(" ")}: ${r.reasons.join(" ")}`);
+  const notes = [
+    ...recent.filter((v) => v.review_notes).map((v) => `${v.title} (${v.review_status}): ${v.review_notes}`),
+    ...(ctx.input.options?.notes ? [ctx.input.options.notes] : []),
+  ];
+  const ft = FORMAT_TIMING[format as keyof typeof FORMAT_TIMING];
+  const wordsPerBeat = ft ? Math.max(6, Math.round(maxWords(format as keyof typeof FORMAT_TIMING, 6) / 6)) : 25;
+  const messages = fill(prompt, {
+    game_name: game.name, genre: game.genre, bible: bibleText(game), playbook: readPlaybook(ctx.env.repo, game),
+    format, count: String(count), words_per_beat: String(wordsPerBeat),
+    recent: lines(recent.map((v) => `${v.title} (${v.review_status === "none" ? v.status : v.review_status})`)),
+    used_titles: lines(store.usedTitles(game.slug).slice(0, 60)),
+    rejected: lines(rejected), notes: lines(notes, "none"),
+    learnings: "None yet: the numbers come in Phase 6.", trends: ctx.input.options?.trends || "none",
+  });
+  ctx.progress(0.05, `asking ${provider.model} for ${count} ideas`);
+  const schema = z.object({ ideas: z.array(IdeaDraft).min(1).max(count) });
+  const { value, tries } = await askJson({
+    provider, store, budget: ctx.env.settings().llm.monthly_budget_usd, messages, schema, prompt: prompt.ref,
+    job: ctx.job.id, stage: "ideation", signal: ctx.signal, log: ctx.log, temperature: 0.9,
+    check: (v) => {
+      const p: string[] = [];
+      if (v.ideas.length < Math.min(count, 3)) p.push(`Write ${count} ideas; you wrote ${v.ideas.length}.`);
+      v.ideas.forEach((d, i) => {
+        if (d.hook.hook_type !== d.recipe.hook_type) p.push(`ideas.${i}: hook.hook_type and recipe.hook_type must be the same.`);
+      });
+      return p;
+    },
+  });
+  writeFileSync(out, JSON.stringify({ prompt: prompt.ref, model: provider.model, tries, drafts: value.ideas }, null, 2));
+  ctx.log(`${value.ideas.length} ideas written by ${provider.model} (${prompt.ref}, ${tries} tr${tries === 1 ? "y" : "ies"})`);
+  return { count: value.ideas.length, prompt: prompt.ref, model: provider.model, tries };
+};
+
+// ---------------------------------------------------------------- stage 2: uniqueness gate
+export const uniqueness: StageFn = async (ctx) => {
+  const { store, provider } = creative(ctx);
+  const src = JSON.parse(readFileSync(path.join(ctx.dirOf("ideation"), "drafts.json"), "utf8")) as
+    { prompt: string; model: string; drafts: z.infer<typeof IdeaDraft>[] };
+  const drafts = src.drafts.map((d) => IdeaDraft.parse(d));
+  const already = store.list({ batch: ctx.job.id, limit: 100 });
+  if (already.length) {
+    ctx.log(`these ideas were checked on an earlier try (${already.length})`);
+    return { proposed: already.filter((r) => r.status === "proposed").length, duplicate: already.filter((r) => r.status === "duplicate").length };
+  }
+  ctx.progress(0.1, `reading the meaning of ${drafts.length} ideas with ${provider.embedModel}`);
+  const vecs = await provider.embed(drafts.map(ideaText), ctx.signal);
+  const past = store.past(ctx.job.game_slug);
+  const titles = store.usedTitles(ctx.job.game_slug);
+  const report: { title: string; status: string; reasons: string[]; similarity: number | null }[] = [];
+  let proposed = 0;
+  drafts.forEach((d, i) => {
+    const title = d.title_lines.join(" ");
+    const g = gateReasons(d, vecs[i] ?? null, past);
+    const reasons = [...g.reasons];
+    const t = closestTitle(title, titles);
+    if (t.score >= GATE.title_similarity) reasons.push(`The title is too close to "${t.title}" (${t.score.toFixed(2)}).`);
+    const status: Status = reasons.length ? "duplicate" : "proposed";
+    if (status === "proposed") proposed++;
+    store.add({ game_slug: ctx.job.game_slug, batch_job: ctx.job.id, format: ctx.job.format, status, draft: d, reasons,
+      similarity: g.similarity, video_job: null, prompt: src.prompt, model: src.model }, vecs[i] ?? null);
+    // later ideas in this batch are compared with this one too
+    past.unshift({ id: `batch-${i}`, title, text: ideaText(d), recipe: null, created_at: now(), vec: vecs[i] });
+    titles.push(title);
+    report.push({ title, status, reasons, similarity: g.similarity });
+    ctx.log(`${status === "proposed" ? "NEW " : "SAME"}  ${title}${reasons.length ? `: ${reasons.join(" ")}` : ""}`);
+  });
+  writeFileSync(path.join(ctx.dir, "gate.json"), JSON.stringify({ limits: GATE, ideas: report }, null, 2));
+  ctx.log(`${proposed} of ${drafts.length} ideas are new enough; they wait for you on the Ideas screen`);
+  return { proposed, duplicate: drafts.length - proposed };
+};
+
+export const IDEAS_STAGES: Record<string, StageFn> = { ideation, uniqueness };
+
+// ---------------------------------------------------------------- stage 3: shot list from an approved idea
+/** The script stage's input for a video job made from an approved idea; written once, then kept. */
+export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
+  const file = path.join(ctx.dir, "idea_from_model.json");
+  if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")).idea;
+  const { store, provider } = creative(ctx);
+  const id = ctx.input.options?.from_idea ?? "";
+  const rec = store.get(id);
+  if (!rec) throw new BeeraError("bad_input", `The idea ${id} does not exist.`, { retryable: false });
+  if (rec.status !== "approved" && rec.status !== "used") {
+    throw new BeeraError("bad_input", `The idea "${rec.draft.title_lines.join(" ")}" is ${rec.status}, not approved.`, { retryable: false });
+  }
+  const game = ctx.env.game(ctx.job.game_slug);
+  if (!game) throw new BeeraError("bad_input", `The game "${ctx.job.game_slug}" has no valid profile.`);
+  const format = ctx.job.format;
+  const prompt = loadPrompt(ctx.env.repo, "script");
+  const limit = maxWords(format as keyof typeof FORMAT_TIMING, Math.max(rec.draft.beats.length, 2));
+  const notes = store.recentVideos(game.slug).filter((v) => v.review_notes).map((v) => `${v.title}: ${v.review_notes}`);
+  const messages = fill(prompt, {
+    game_name: game.name, bible: bibleText(game), idea: rec.draft, format, max_words: String(limit),
+    cameras: CAMERAS.join(", "), subjects: SUBJECTS.join(", "), actions: ACTIONS.join(", "), times: TIMES.join(", "),
+    weather: WEATHER.join(", "), moods: MOODS.join(", "), looks: LOOKS.join(", "), sfx: SFX.join(", "),
+    notes: lines(notes, "none"), errors: "",
+  });
+  ctx.progress(0.1, `${provider.model} is writing the shot list`);
+  const { value, tries } = await askJson({
+    provider, store, budget: ctx.env.settings().llm.monthly_budget_usd, messages, schema: Idea, prompt: prompt.ref,
+    job: ctx.job.id, stage: "script", signal: ctx.signal, log: ctx.log, temperature: 0.4,
+    check: (v) => shotListProblems(v, format),
+  });
+  writeFileSync(file, JSON.stringify({ idea_id: rec.id, prompt: prompt.ref, model: provider.model, tries, idea: value }, null, 2));
+  store.decide(rec.id, "used", null, ctx.job.id);
+  ctx.log(`shot list written from idea ${rec.id} by ${provider.model} (${prompt.ref}, ${tries} tr${tries === 1 ? "y" : "ies"})`);
+  return value;
+}
