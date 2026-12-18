@@ -1,0 +1,62 @@
+// SQLite: one file, data/beera.db. Opened with WAL so the UI's reads never block the workers.
+import Database from "better-sqlite3";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import * as schema from "./schema.ts";
+import { now } from "./config.ts";
+
+export const MIGRATIONS: string[] = [
+  // 1: the job engine
+  `
+  CREATE TABLE games (
+    slug TEXT PRIMARY KEY, name TEXT NOT NULL, genre TEXT NOT NULL, ownership TEXT NOT NULL,
+    profile_json TEXT NOT NULL, file TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE TABLE jobs (
+    id TEXT PRIMARY KEY, game_slug TEXT NOT NULL, kind TEXT NOT NULL, format TEXT NOT NULL,
+    title TEXT NOT NULL, status TEXT NOT NULL, input_json TEXT NOT NULL, folder TEXT NOT NULL,
+    created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, error_json TEXT
+  );
+  CREATE INDEX jobs_status ON jobs(status);
+  CREATE INDEX jobs_game ON jobs(game_slug, created_at);
+  CREATE TABLE job_stages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL REFERENCES jobs(id),
+    idx INTEGER NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, pool TEXT NOT NULL,
+    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
+    resumes INTEGER NOT NULL DEFAULT 0, progress REAL NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+    available_at INTEGER, lease_owner TEXT, lease_until INTEGER, heartbeat_at INTEGER,
+    started_at TEXT, finished_at TEXT, error_json TEXT, output_json TEXT
+  );
+  CREATE UNIQUE INDEX job_stages_job_idx ON job_stages(job_id, idx);
+  CREATE INDEX job_stages_claim ON job_stages(status, pool);
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+  CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL,
+    action TEXT NOT NULL, detail_json TEXT NOT NULL
+  );
+  `,
+];
+
+export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
+
+export function openDb(file: string): Db {
+  const sqlite = new Database(file);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("synchronous = NORMAL");
+  sqlite.pragma("foreign_keys = ON");
+  sqlite.pragma("busy_timeout = 5000");
+  sqlite.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL)");
+  const row = sqlite.prepare("SELECT MAX(version) AS v FROM schema_version").get() as { v: number | null };
+  const have = row.v ?? 0;
+  for (let v = have + 1; v <= MIGRATIONS.length; v++) {
+    sqlite.transaction(() => {
+      sqlite.exec(MIGRATIONS[v - 1]!);
+      sqlite.prepare("INSERT INTO schema_version (version, applied_at) VALUES (?, ?)").run(v, now());
+    })();
+  }
+  return drizzle(sqlite, { schema }) as Db;
+}
+
+// every outside action is written here (secrets never are)
+export function audit(db: Db, actor: string, action: string, detail: unknown = {}) {
+  db.insert(schema.auditLog).values({ at: now(), actor, action, detail_json: JSON.stringify(detail) }).run();
+}

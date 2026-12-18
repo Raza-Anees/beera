@@ -1,0 +1,28 @@
+{
+  "name": "beera",
+  "private": true,
+  "type": "module",
+  "description": "Beera: control centre for the game-video pipeline",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/ensure-electron.mjs",
+    "core": "node apps/beera-core/src/main.ts",
+    "ui": "npm run dev -w @beera/ui",
+    "build": "npm run build -w @beera/ui",
+    "start": "npm run start -w @beera/ui",
+    "test": "vitest run",
+    "test:fast": "vitest run --exclude \"**/e2e*.test.ts\"",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/beera-core && tsc -p apps/beera-ui"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
