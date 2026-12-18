@@ -187,6 +187,30 @@ export function createServer(core: Core, token: string) {
     }],
 
     // Phase 6: the numbers of published videos, drops next to their shots, and what we have learned
+    ["GET", /^\/api\/proposals$/, () => ({
+      proposals: core.improver.list().map((p) => (p.check ? { ...p, check: { ...p.check, diff: { ...p.check.diff, patch: "" } } } : p)),
+      reports: core.improver.reports(),
+      coder: core.settings().improve.coder,
+    })],
+    ["GET", /^\/api\/proposals\/([\w.-]+)\/diff$/, (m) => ({ patch: core.improver.get(m[1]!)?.check?.diff.patch ?? "" })],
+    ["GET", /^\/api\/reports\/(weekly-\d{4}-\d{2}-\d{2}\.md)$/, (m) => {
+      const f = path.join(core.p.home, "reports", m[1]!);
+      if (!existsSync(f)) throw new BeeraError("bad_input", "No such report.");
+      return { name: m[1], file: f, text: readFileSync(f, "utf8") };
+    }],
+    ["POST", /^\/api\/proposals\/review$/, async () => {
+      const r = (await core.weekly(true))!;
+      return { report: r.report, file: r.file, proposals: r.proposals.length };
+    }],
+    ["POST", /^\/api\/proposals\/([\w.-]+)\/(approve|reject|check|close)$/, async (m, b) => {
+      const [id, what] = [m[1]!, m[2]!];
+      const r = what === "approve" ? await core.improver.approve(id)
+        : what === "reject" ? core.improver.reject(id, String(b?.reason ?? "").trim() || "no reason given")
+        : what === "check" ? await core.improver.startCheck(id, { smoke: !!b?.smoke })
+        : await core.improver.close(id);
+      audit(core.db, "user", `proposal.${what}`, { id, branch: r.branch, status: r.status });
+      return r;
+    }],
     ["GET", /^\/api\/analytics$/, (_m, _b, url) => {
       const game = url.searchParams.get("game");
       if (!game) throw new BeeraError("bad_input", "Say which game.");

@@ -1,5 +1,20 @@
 # Changelog
 
+## Phase 7: improvement proposals (2026-12-18)
+
+What works (details in docs/PHASE7.md):
+- **Weekly review.** Every Monday from 09:00, or on demand, Beera writes `reports/weekly-<monday>.md`. She reads the week's jobs, quality-check failures and re-runs, stage times, errors, model calls, your rejections and the viewer numbers.
+- **Proposals.** Each report ends with a ranked list, each proposal with its evidence, impact and effort. A proposal needs a pattern (for example a check failing 2 or more times), not one bad day.
+- **Proposals screen.** Approve a proposal and it gets a git worktree on `auto/improve-<date>-<slug>`, with the brief in it. You make the change there, or a coding agent does, if you set one. **Check** runs the worktree's own tests and a smoke video, and shows the diff. Merging is yours; Beera never merges, pushes or deploys.
+- **Settings card "Improving Beera"**: the weekly review on or off, and the coding agent (empty by default, so nothing costs money).
+- **Database migration 5** (`proposals`), the `prompts/weekly.md` prompt, and audit entries for every decision.
+- **94 tests.**
+
+Not done yet:
+- No real week has been reviewed yet.
+- The coding agent was not run.
+- The model-written direction waits for Ollama on the gaming PC.
+
 ## Phase 6: analytics and the learning loop (2026-12-18)
 
 What works (details in docs/PHASE6.md):
