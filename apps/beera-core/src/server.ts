@@ -1,6 +1,6 @@
 // Local API: HTTP + WebSocket on 127.0.0.1 only, every request needs the random token.
 import http from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -38,6 +38,32 @@ function readBody(req: Req): Promise<any> {
     });
     req.on("error", reject);
   });
+}
+
+// files a job made, for the window to show (pictures, the video, reports); nothing outside the job folder
+const FILE_TYPES: Record<string, string> = {
+  ".jpg": "image/jpeg", ".png": "image/png", ".mp4": "video/mp4", ".json": "application/json; charset=utf-8",
+  ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
+};
+
+function sendFile(req: Req, res: Res, folder: string, rel: string) {
+  const root = path.resolve(folder);
+  const file = path.resolve(root, rel);
+  const type = FILE_TYPES[path.extname(file).toLowerCase()];
+  if (!rel || !file.startsWith(root + path.sep) || !type || !existsSync(file)) {
+    return send(res, 404, { error: { kind: "bad_input", message: "No such file in this job.", hint: "", retryable: false } });
+  }
+  const size = statSync(file).size;
+  const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
+  if (range) {
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+    res.writeHead(206, { "content-type": type, "content-length": end - start + 1, "content-range": `bytes ${start}-${end}/${size}`, "accept-ranges": "bytes", "cache-control": "no-store" });
+    createReadStream(file, { start, end }).pipe(res);
+    return;
+  }
+  res.writeHead(200, { "content-type": type, "content-length": size, "accept-ranges": "bytes", "cache-control": "no-store" });
+  createReadStream(file).pipe(res);
 }
 
 function tokenOk(given: string | null | undefined, token: string) {
@@ -131,8 +157,15 @@ export function createServer(core: Core, token: string) {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (!hostOk(req.headers.host)) return send(res, 403, { error: { kind: "bad_input", message: "Wrong host.", hint: "", retryable: false } });
     if (url.pathname === "/api/ping") return send(res, 200, { ok: true, pid: process.pid });
-    const auth = req.headers.authorization?.replace(/^Bearer /, "");
+    // <img> and <video> cannot send a header, so the file route also takes the token in the address
+    const fileRoute = req.method === "GET" ? url.pathname.match(/^\/api\/jobs\/([\w-]+)\/file$/) : null;
+    const auth = req.headers.authorization?.replace(/^Bearer /, "") ?? (fileRoute ? url.searchParams.get("token") : null);
     if (!tokenOk(auth, token)) return send(res, 401, { error: { kind: "auth_expired", message: "Missing or wrong token.", hint: "Restart the Beera window.", retryable: false } });
+    if (fileRoute) {
+      const job = core.queue.job(fileRoute[1]!);
+      if (!job) return send(res, 404, { error: { kind: "bad_input", message: "No such job.", hint: "", retryable: false } });
+      return sendFile(req, res, job.folder, url.searchParams.get("path") ?? "");
+    }
     for (const [method, re, fn] of routes) {
       const m = url.pathname.match(re);
       if (!m || method !== req.method) continue;

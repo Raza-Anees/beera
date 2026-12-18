@@ -25,10 +25,23 @@ export const Settings = z.object({
   }).default({ gpu: 1, cpu: 2, net: 2 }),
   // empty string = auto-detect
   tool_paths: z.record(z.string(), z.string()).default({}),
-  // where the Remotion project and the Python venv live until /remotion and /python exist
+  // the Remotion project (Beera's own /remotion when empty) and the Python venv with Kokoro and faster-whisper
   remotion_project: z.string().default(""),
   python_venv: z.string().default(""),
   lease_seconds: z.number().int().min(5).max(600).default(15),
+  // Blender's graphics backend for EEVEE. opengl works everywhere (this PC's Intel graphics needs it)
+  blender_gpu_backend: z.enum(["opengl", "vulkan", "auto"]).default("opengl"),
+  // fractions of the frame kept free of text (the platforms draw their buttons there)
+  safe_zone: z.object({
+    top: z.number().min(0).max(0.3).default(0.06),
+    bottom: z.number().min(0).max(0.4).default(0.25),
+    right: z.number().min(0).max(0.3).default(0.15),
+    left: z.number().min(0).max(0.3).default(0.04),
+  }).default({ top: 0.06, bottom: 0.25, right: 0.15, left: 0.04 }),
+  // frames the edit renders at once (0 = CPU cores minus two)
+  edit_concurrency: z.number().int().min(0).max(32).default(0),
+  // the Minecraft textures, copied from your own install; empty = <Beera>/assets/mc
+  mc_textures: z.string().default(""),
 });
 export type Settings = z.infer<typeof Settings>;
 export type SettingsInput = z.input<typeof Settings>;

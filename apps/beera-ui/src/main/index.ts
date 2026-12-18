@@ -97,6 +97,13 @@ async function capture(dir: string) {
     await wait(Number(process.env.BEERA_CAPTURE_WAIT ?? 1800));
     const img = await win!.webContents.capturePage();
     writeFileSync(path.join(dir, `${view.replace(/[^\w-]+/g, "_")}.png`), img.toPNG());
+    // BEERA_CAPTURE_SCROLL=1 also saves the bottom of the screen (the job list under the form)
+    if (process.env.BEERA_CAPTURE_SCROLL) {
+      await win!.webContents.executeJavaScript(`document.querySelectorAll("*").forEach((e) => { if (e.scrollHeight > e.clientHeight + 50) e.scrollTop = e.scrollHeight; })`);
+      await wait(1500);
+      const low = await win!.webContents.capturePage();
+      writeFileSync(path.join(dir, `${view.replace(/[^\w-]+/g, "_")}-bottom.png`), low.toPNG());
+    }
   }
   quitting = true;
   app.quit();
@@ -112,7 +119,7 @@ if (!app.requestSingleInstanceLock()) {
       session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({
         responseHeaders: {
           ...d.responseHeaders,
-          "Content-Security-Policy": ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; connect-src http://127.0.0.1:* ws://127.0.0.1:*"],
+          "Content-Security-Policy": ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: http://127.0.0.1:*; media-src http://127.0.0.1:*; connect-src http://127.0.0.1:* ws://127.0.0.1:*"],
         },
       }));
     }

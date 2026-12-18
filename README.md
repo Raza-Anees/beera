@@ -2,8 +2,9 @@
 
 Control centre for the game-video pipeline. The full plan is in [docs/BUILD_SPEC.md](docs/BUILD_SPEC.md).
 
-**Status: Phase 1** (app shell and job engine). Jobs run *practice* stages that pretend to work; the real
-pipeline stages come in Phase 2.
+**Status: Phase 2.** Type a video idea in the window and Beera makes the finished short: voice, word
+timing, music, the 3D scene, render, colour, edit, thumbnail, loudness and checks. It is built for one
+game (Minecraft) so far. How it works, and what is still missing: [docs/PHASE2.md](docs/PHASE2.md).
 
 ## Start it
 
@@ -21,6 +22,21 @@ npm run core
 
 Closing the window hides it to the tray. The core keeps running and keeps jobs going. The tray menu can
 start and stop the core. **Close window** closes only the window.
+
+## Make a video
+
+**Jobs → Make a video from an idea** in the window, or from a terminal:
+
+```powershell
+node scripts/video-job.mjs --profile test
+```
+
+The finished files go in `work/<game>/<job-id>/final/`: the video, captions (`.srt`), thumbnail, cover,
+`metadata.json`, `licences.json` and `report.json`.
+
+It needs Blender 5.3, ffmpeg, and the Python venv with Kokoro and faster-whisper (`climb-short\.venv` on
+this PC, found by itself). It also needs Minecraft Java installed: its textures are copied into `assets/mc/`
+(git-ignored) the first time.
 
 ## What's in Phase 1
 
@@ -43,6 +59,11 @@ Each job has its own folder, `work/<game>/<job-id>/`, holding a `manifest.json` 
 npm test
 ```
 
+The tests check the idea rules, shot timing, the captions file, safe zones, the tool runner (including
+that Cancel stops a tool), damaged-frame detection, and the template's motion logic (in Python, with the
+venv). The whole video pipeline at smoke size takes about 7 minutes, so it is run on its own:
+`node scripts/video-job.mjs --profile smoke`.
+
 `apps/beera-core/test/e2e-resume.test.ts` is the Phase 1 "done when" check. It starts the real core,
 kills it partway through a job's render stage, starts it again, and checks three things: the job finishes,
 the render carries on from its checkpoint, and the earlier stages are not redone.
@@ -52,4 +73,8 @@ the render carries on from its checkpoint, and the earlier stages are not redone
 - `data/`: the database (`beera.db`), `core.json` (port and token for the window), lock file and logs. Git-ignored.
 - `work/`: job folders. Git-ignored.
 - `games/`: game profiles. Tracked in Git. Never put tokens or passwords in them.
+- `python/`: the voice and sound steps (read a job JSON, print JSON).
+- `blender/`: the Minecraft toolkit (`lib/`), the `mc_world` template, and the Blender stage scripts.
+- `remotion/`: the edit, thumbnail and cover.
+- `assets/`: textures copied from your own Minecraft. Git-ignored, never shared.
 - `BEERA_HOME=<folder>` points the core and the window at a different Beera folder (used by the tests).

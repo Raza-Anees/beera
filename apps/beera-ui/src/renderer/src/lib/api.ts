@@ -55,6 +55,12 @@ export async function api<T>(method: string, url: string, body?: unknown): Promi
   throw new ApiError({ kind: "internal", message: "Could not reach Beera core.", hint: "Start it from the tray icon.", retryable: true });
 }
 
+/** Address of a file a job made (a picture, the video), for <img> and <video>, which cannot send the token header. */
+export async function fileUrl(jobId: string, rel: string) {
+  const c = await connection();
+  return `http://127.0.0.1:${c.port}/api/jobs/${jobId}/file?path=${encodeURIComponent(rel)}&token=${c.token}`;
+}
+
 export const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 2000 } },
 });

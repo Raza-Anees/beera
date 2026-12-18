@@ -2,13 +2,13 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { CoreConnection, CoreStatus, NewJob, SettingsInput, ToolInfo } from "@beera/shared";
-import { POOLS } from "@beera/shared";
-import { paths, now, VERSION, type Paths } from "./config.ts";
+import type { CoreConnection, CoreStatus, NewJob, SettingsInput, ToolId, ToolInfo } from "@beera/shared";
+import { Idea, NewJob as NewJobSchema, POOLS, pipelineFor } from "@beera/shared";
+import { paths, now, REPO, VERSION, type Paths } from "./config.ts";
 import { openDb, audit, type Db } from "./db.ts";
 import { Events } from "./events.ts";
 import { Queue } from "./queue.ts";
-import { Runner, writeManifest } from "./runner.ts";
+import { Runner, setToolVersions, writeManifest, type StageEnv } from "./runner.ts";
 import { Workers } from "./workers.ts";
 import { Games } from "./games.ts";
 import { loadSettings, saveSettings } from "./settings.ts";
@@ -55,13 +55,35 @@ export class Core {
     this.db = openDb(this.p.db);
     const s = loadSettings(this.db);
     this.queue = new Queue(this.db, this.events, { leaseMs: s.lease_seconds * 1000 });
-    this.runner = new Runner(this.queue, this.events, this.owner);
+    this.runner = new Runner(this.queue, this.events, this.owner, this.stageEnv());
     this.workers = new Workers(this.queue, this.runner, () => loadSettings(this.db).pools);
     this.games = new Games(this.p.games, this.db);
   }
 
   settings() {
     return loadSettings(this.db);
+  }
+
+  private stageEnv(): StageEnv {
+    return {
+      home: this.p.home, repo: REPO,
+      settings: () => this.settings(),
+      tool: async (id: ToolId) => {
+        const t = (await this.tools()).find((x) => x.id === id);
+        if (!t?.path) {
+          throw new BeeraError("tool_missing", `${t?.label ?? id} was not found.`, { hint: t?.hint ?? "Set its path in Settings > Tools." });
+        }
+        return t.path;
+      },
+      versions: async () => Object.fromEntries((await this.tools()).map((t) => [t.id, t.version])),
+      game: (slug: string) => {
+        try {
+          return this.games.read(slug).profile ?? null;
+        } catch {
+          return null;
+        }
+      },
+    };
   }
 
   saveSettings(patch: SettingsInput) {
@@ -78,6 +100,7 @@ export class Core {
 
   async detectTools() {
     this.toolCache = await detectAll({ home: this.p.home, settings: this.settings() });
+    setToolVersions(Object.fromEntries(this.toolCache.filter((t) => t.id !== "node").map((t) => [t.id, t.version])));
     return this.toolCache;
   }
 
@@ -91,7 +114,15 @@ export class Core {
   }
 
   createJob(input: NewJob) {
-    const job = this.queue.create(input, (id, game) => path.join(this.p.work, game, id));
+    const parsed = NewJobSchema.parse(input);
+    if (parsed.kind === "video") {
+      // catch a broken idea now, not minutes later in the script stage
+      const r = Idea.safeParse(parsed.idea);
+      if (!r.success) {
+        throw new BeeraError("bad_input", r.error.issues.map((i) => `${i.path.join(".") || "idea"}: ${i.message}`).join("\n"));
+      }
+    }
+    const job = this.queue.create(parsed, (id, game) => path.join(this.p.work, game, id), pipelineFor(parsed.kind));
     writeManifest(this.queue, job.id);
     this.workers.tick();
     return job;

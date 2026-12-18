@@ -84,7 +84,7 @@ export function App() {
           </a>
         ))}
         <div className="mt-auto p-4 text-[11px] leading-relaxed text-dim/70">
-          Phase 1: practice stages only. Closing this window keeps the core running in the tray.
+          Phase 2: real videos from a typed idea. Closing this window keeps the core running in the tray.
         </div>
       </nav>
       <main className="flex-1 min-w-0 flex flex-col">

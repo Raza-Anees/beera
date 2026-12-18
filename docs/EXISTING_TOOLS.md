@@ -19,6 +19,10 @@ They probably live on the gaming PC or in a repo that isn't on this machine. For
 
 **Until these are found, none of them can get an adapter.** Section 2 lists the pieces that do exist and already do most of the same jobs.
 
+**Phase 2 update:** each stage now wraps the mc-shorts step that does the same job. The table in
+[PHASE2.md](PHASE2.md) ("Stages") shows which of your tools each stage will call once it is found. `look` is a
+plain ffmpeg stand-in for `vivid_look`, and is marked as one in every job's manifest.
+
 ## 2. What exists on this PC (built in this session, working)
 
 Two finished projects in `Desktop\Work\automation\`. Both are plain folders (not Git repos yet), share one Python venv, and have produced finished, checked uploads.

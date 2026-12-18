@@ -8,6 +8,7 @@ export type StageDef = {
   pool: Pool;
   weight: number;        // share of the job's practice time
   max_attempts: number;
+  timeout_s?: number;     // time limit for one try (practice stages work it out from their length)
 };
 
 export const PIPELINE: StageDef[] = [
@@ -24,3 +25,19 @@ export const PIPELINE: StageDef[] = [
   { name: "metadata", title: "Titles and tags", pool: "net", weight: 1, max_attempts: 3 },
   { name: "package", title: "Package", pool: "cpu", weight: 1, max_attempts: 2 },
 ];
+
+// Phase 2: a real short from a typed idea. Ideas, uniqueness, QC gates and titles come in Phases 3-4.
+// Blender stages share the gpu pool so only one Blender runs at a time.
+export const VIDEO_PIPELINE: StageDef[] = [
+  { name: "script", title: "Script and shot list", pool: "cpu", weight: 1, max_attempts: 1, timeout_s: 60 },
+  { name: "voice", title: "Voice and word timing", pool: "cpu", weight: 3, max_attempts: 2, timeout_s: 1800 },
+  { name: "sound", title: "Music and sound effects", pool: "cpu", weight: 1, max_attempts: 2, timeout_s: 600 },
+  { name: "scene", title: "Scene build", pool: "gpu", weight: 2, max_attempts: 2, timeout_s: 1200 },
+  { name: "render", title: "Render", pool: "gpu", weight: 20, max_attempts: 3, timeout_s: 6 * 3600 },
+  { name: "look", title: "Look", pool: "cpu", weight: 1, max_attempts: 2, timeout_s: 900 },
+  { name: "edit", title: "Edit", pool: "cpu", weight: 4, max_attempts: 2, timeout_s: 3600 },
+  { name: "thumbnail", title: "Thumbnail", pool: "gpu", weight: 2, max_attempts: 2, timeout_s: 1800 },
+  { name: "package", title: "Package", pool: "cpu", weight: 1, max_attempts: 2, timeout_s: 900 },
+];
+
+export const pipelineFor = (kind: string): StageDef[] => (kind === "video" ? VIDEO_PIPELINE : PIPELINE);

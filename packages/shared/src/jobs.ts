@@ -29,7 +29,9 @@ export const StageError = z.object({
 });
 export type StageError = z.infer<typeof StageError>;
 
-export const JobKind = z.enum(["dummy"]);   // Phase 1: practice stages only
+// dummy: practice stages (Phase 1). video: a real short from a typed idea (Phase 2)
+export const JobKind = z.enum(["dummy", "video"]);
+export const PROFILES = ["smoke", "test", "final"] as const;
 
 export const NewJob = z.object({
   game: z.string().min(1),
@@ -41,7 +43,11 @@ export const NewJob = z.object({
     seconds: z.number().min(2).max(600).default(40),
     // make one stage fail on its first try, to see a retry
     fail_once: z.string().default(""),
-  }).default({ seconds: 40, fail_once: "" }),
+    // video jobs: smoke = tiny and fast (tests), test = EEVEE 720x1280, final = Cycles on the GPU 1080x1920
+    profile: z.enum(PROFILES).default("test"),
+  }).default({ seconds: 40, fail_once: "", profile: "test" }),
+  // video jobs: the idea, checked against the Idea rules by the script stage
+  idea: z.unknown().optional(),
 });
 export type NewJob = z.input<typeof NewJob>;
 

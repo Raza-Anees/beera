@@ -1,0 +1,17 @@
+{
+  "name": "@beera/remotion",
+  "private": true,
+  "type": "module",
+  "description": "Beera's edit project: captions, labels, title and end card on the 3D render, plus the thumbnail and cover",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/cli": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "4.0.550"
+  }
+}
