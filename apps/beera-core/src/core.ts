@@ -16,6 +16,8 @@ import { detectAll } from "./tools.ts";
 import { createServer } from "./server.ts";
 import { BeeraError } from "./errors.ts";
 import { CreativeStore } from "./creative.ts";
+import { MetricStore } from "./analytics.ts";
+import { Learning } from "./learning.ts";
 import { Ollama, providerFor } from "./llm.ts";
 import type { LlmStatus } from "@beera/shared";
 
@@ -47,6 +49,7 @@ export class Core {
   workers: Workers;
   games: Games;
   creative: CreativeStore;
+  learning: Learning;
   startedAt = now();
   owner = `core-${process.pid}-${randomBytes(3).toString("hex")}`;
   private toolCache: ToolInfo[] | null = null;
@@ -60,6 +63,7 @@ export class Core {
     this.creative = new CreativeStore(this.db);
     const s = loadSettings(this.db);
     this.queue = new Queue(this.db, this.events, { leaseMs: s.lease_seconds * 1000 });
+    this.learning = new Learning(new MetricStore(this.db), this.queue, this.creative, this.p.games);
     this.runner = new Runner(this.queue, this.events, this.owner, this.stageEnv());
     this.workers = new Workers(this.queue, this.runner, () => loadSettings(this.db).pools);
     this.games = new Games(this.p.games, this.db);
@@ -83,6 +87,7 @@ export class Core {
       versions: async () => Object.fromEntries((await this.tools()).map((t) => [t.id, t.version])),
       creative: this.creative,
       llm: () => providerFor(this.settings().llm),
+      learnings: (game: string) => this.learning.forIdeas(game),
       game: (slug: string) => {
         try {
           return this.games.read(slug).profile ?? null;

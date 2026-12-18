@@ -2,7 +2,11 @@
 
 Control centre for the game-video pipeline. The full plan is in [docs/BUILD_SPEC.md](docs/BUILD_SPEC.md).
 
-**Status: Phase 4.** Beera writes ideas with a free local model (Ollama). She turns away the ones too
+**Status: Phase 6.** Import a published video's YouTube Studio numbers and Beera shows where viewers left,
+next to the shot on screen. She scores it against the channel, and writes what she learns into
+`games/<slug>/learnings.md`; the next ideas batch reads it ([docs/PHASE6.md](docs/PHASE6.md)). Phase 5 (publishing) waits for your accounts.
+
+**Phase 4.** Beera writes ideas with a free local model (Ollama). She turns away the ones too
 close to earlier videos. Approve an idea and the model writes its shot list ([docs/PHASE4.md](docs/PHASE4.md)).
 Or type a video idea yourself. Either way Beera makes the finished short. The steps are:
 - voice and word timing

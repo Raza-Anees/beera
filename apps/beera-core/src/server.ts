@@ -186,6 +186,19 @@ export function createServer(core: Core, token: string) {
       throw new BeeraError("bad_input", "Say approve or reject.");
     }],
 
+    // Phase 6: the numbers of published videos, drops next to their shots, and what we have learned
+    ["GET", /^\/api\/analytics$/, (_m, _b, url) => {
+      const game = url.searchParams.get("game");
+      if (!game) throw new BeeraError("bad_input", "Say which game.");
+      return core.learning.overview(game);
+    }],
+    ["GET", /^\/api\/jobs\/([\w-]+)\/analytics$/, (m) => core.learning.analyse(m[1]!)],
+    ["POST", /^\/api\/jobs\/([\w-]+)\/metrics$/, (m, b) => {
+      const a = core.learning.import(m[1]!, b ?? {});
+      audit(core.db, "user", "metrics.import", { id: m[1], platform: a.platform, age: a.age, retention_points: a.retention?.length ?? 0 });
+      return a;
+    }],
+
     ["GET", /^\/api\/settings$/, () => core.settings()],
     ["PUT", /^\/api\/settings$/, (_m, b) => {
       const s = core.saveSettings(b);

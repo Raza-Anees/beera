@@ -266,7 +266,7 @@ export const ideation: StageFn = async (ctx) => {
     recent: lines(recent.map((v) => `${v.title} (${v.review_status === "none" ? v.status : v.review_status})`)),
     used_titles: lines(store.usedTitles(game.slug).slice(0, 60)),
     rejected: lines(rejected), notes: lines(notes, "none"),
-    learnings: "None yet: the numbers come in Phase 6.", trends: ctx.input.options?.trends || "none",
+    learnings: ctx.env.learnings?.(game.slug) ?? "None yet: no published video has numbers.", trends: ctx.input.options?.trends || "none",
   });
   ctx.progress(0.05, `asking ${provider.model} for ${count} ideas`);
   const schema = z.object({ ideas: z.array(IdeaDraft).min(1).max(count) });

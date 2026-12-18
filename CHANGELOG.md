@@ -1,5 +1,20 @@
 # Changelog
 
+## Phase 6: analytics and the learning loop (2026-12-18)
+
+What works (details in docs/PHASE6.md):
+- **Analytics screen.** Import a video's YouTube Studio exports (Totals and Audience retention), paste or choose the files. You see the retention curve with every shot drawn under it, and each drop numbered and named. Example: "drop of 13% at 0:14 during shot 4, low on zombie (walk, night): 'By block forty…' [UH OH]".
+- **Scores against the channel**: z-scores against the last 30 videos with numbers, for average % viewed, watch time and shares per view.
+- **What each recipe choice earns.** A Thompson-sampling bandit suggests the next recipe: about 70% the best so far, 30% something less tried. Untried choices are marked as such.
+- **`games/<slug>/learnings.md`** holds Beera's findings with their evidence and the suggestions. Your notes under *Your notes* are kept exactly. The next ideas batch reads the whole file.
+- **Database migration 4** (`metrics`). New routes: `POST /api/jobs/:id/metrics`, `GET /api/jobs/:id/analytics`, `GET /api/analytics`.
+- **88 tests.**
+
+Not done yet:
+- No real viewer numbers yet (nothing is posted).
+- No API pulls (Phase 5).
+- Findings are worded by rules, not by the model.
+
 ## Phase 4: Beera writes the ideas (2026-12-18)
 
 What works (details in docs/PHASE4.md):
