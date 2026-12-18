@@ -35,6 +35,24 @@ export const IdeaDraft = z.object({
 });
 export type IdeaDraft = z.infer<typeof IdeaDraft>;
 
+// what goes around a finished video on each platform (prompts/metadata.md); the metadata stage writes it
+export const VideoMetadata = z.object({
+  youtube: z.object({
+    title: z.string().trim().min(5).max(100),
+    description: z.string().trim().min(10).max(5000),
+    tags: z.array(z.string().trim().min(1).max(40)).max(15),
+    pinned_comment: z.string().trim().max(500).default(""),
+  }),
+  instagram: z.object({ caption: z.string().trim().min(5).max(2200), hashtags: z.array(z.string().trim().min(2).max(40)).max(30) }),
+  facebook: z.object({ title: z.string().trim().min(5).max(100), description: z.string().trim().max(5000) }),
+  thumbnail_text: z.array(z.string().trim().min(2).max(30)).min(1).max(3),
+});
+export type VideoMetadata = z.infer<typeof VideoMetadata>;
+
+// a check done before posting that only warns: you decide on the Approve screen
+export const Warning = z.object({ id: z.string(), name: z.string(), ok: z.boolean(), detail: z.string() });
+export type Warning = z.infer<typeof Warning>;
+
 export const IDEA_STATUS = ["proposed", "duplicate", "approved", "rejected", "used"] as const;
 
 export const IdeaRecord = z.object({

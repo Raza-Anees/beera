@@ -174,6 +174,9 @@ export const qc: StageFn = async (ctx) => {
   } catch (e) {
     ctx.log(`could not listen to the final mix: ${(e as Error).message}`);
     if (e instanceof BeeraError && e.kind === "tool_missing") throw e;
+    // the listener broke, not the video: retry this stage instead of re-running the edit for nothing
+    throw new BeeraError("tool_failed", `The listener could not check the final mix: ${(e as Error).message}`,
+      { hint: "This is a fault in the listening tool, not in the video. Retry the quality checks." });
   }
 
   const licences = Object.values(ctx.outputs).flatMap((o: any) => o?.manifest?.licences ?? []);

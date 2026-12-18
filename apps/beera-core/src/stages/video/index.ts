@@ -1,11 +1,13 @@
 // The stages of a "video" job: a real short from an idea typed in by hand (Phase 2), checked by the
 // quality checks (Phase 3). Each stage reads what the earlier stages left in the job folder, runs one
 // tool, checks what it made, and returns a small result that also feeds manifest.json.
-import { shotListFromIdea } from "../../creative.ts";
+import { metadataFromModel, shotListFromIdea } from "../../creative.ts";
+import { GATE, closestTitle, hamming, phash } from "../../uniqueness.ts";
 import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync, fstatSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Idea, FORMAT_TIMING, maxWords, wordCount, slugify, type Fault } from "@beera/shared";
+import { Idea, FORMAT_TIMING, VideoMetadata, maxWords, wordCount, slugify, type Fault, type Warning } from "@beera/shared";
+import { readFileSync } from "node:fs";
 import { BeeraError } from "../../errors.ts";
 import type { StageContext, StageFn } from "../../runner.ts";
 import { runTool } from "./proc.ts";
@@ -338,7 +340,84 @@ export const thumbnail: StageFn = async (ctx) => {
     manifest: manifestPart({ files: ["08-thumbnail/thumbnail.jpg", "08-thumbnail/cover.jpg"] }) };
 };
 
-// ---------------------------------------------------------------- 10. package
+// ---------------------------------------------------------------- 10. titles and tags (Phase 4)
+const titleCase = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+
+/** 64-bit perceptual hash of a picture (ffmpeg shrinks it to 32x32 grey). */
+async function pictureHash(ctx: StageContext, file: string) {
+  const out = path.join(ctx.dir, "hash.gray");
+  await ffmpeg(ctx, ["-y", "-loglevel", "error", "-i", file, "-vf", "scale=32:32:flags=area,format=gray", "-frames:v", "1", "-f", "rawvideo", out]);
+  const h = phash(new Uint8Array(readFileSync(out)));
+  rmSync(out, { force: true });
+  return h;
+}
+
+/** The words a typed idea already has, in the same shape the model writes. */
+function metadataFromIdea(idea: Idea, game: NonNullable<ReturnType<StageContext["env"]["game"]>>): VideoMetadata {
+  const base = (game.hashtags_base ?? []).map((h) => (h.startsWith("#") ? h : `#${h}`));
+  const hashtags = [...new Set([...base, "#shorts"])];
+  const title = titleCase(idea.title.join(" ")).slice(0, 100);
+  const about = idea.description || `${title}: a short ${game.name} story.`;
+  const description = [about, game.cta ?? "", hashtags.join(" ")].filter(Boolean).join("\n\n");
+  const tags = [...new Set([...idea.tags, ...base.map((h) => h.slice(1))])].slice(0, 15);
+  return VideoMetadata.parse({
+    youtube: { title, description, tags, pinned_comment: "" },
+    instagram: { caption: [about, game.cta ?? ""].filter(Boolean).join("\n\n"), hashtags },
+    facebook: { title, description },
+    thumbnail_text: [idea.thumb.join(" ").slice(0, 30)],
+  });
+}
+
+export const metadata: StageFn = async (ctx) => {
+  const idea = Idea.parse(readJson(path.join(ctx.dirOf("script"), "idea.json")));
+  const game = ctx.env.game(ctx.job.game_slug);
+  if (!game) throw new BeeraError("bad_input", `The game "${ctx.job.game_slug}" has no valid profile.`);
+  const store = ctx.env.creative;
+  // titles of earlier finished videos and of other ideas (not this video's own idea)
+  const earlier = store ? store.earlierVideos(ctx.job.game_slug, ctx.job.id) : [];
+  const ownIdea = ctx.input.options?.from_idea ?? "";
+  const used = [...new Set([...earlier.map((e) => e.title), ...(store ? store.past(ctx.job.game_slug).filter((p) => p.id !== ownIdea).map((p) => p.title) : [])])];
+  const fromModel = ctx.input.idea === undefined && !!ctx.input.options?.from_idea;
+  let meta: VideoMetadata, source: string, by: { prompt?: string; model?: string; tries?: number } = {};
+  if (fromModel) {
+    const { tl } = timelineOf(ctx);
+    const narration = tl.words.map((w) => w.text).join(" ").trim() || idea.beats.map((b) => b.text).join(" ");
+    const r = await metadataFromModel(ctx, { narration, title_card: idea.title.join(" "), game, used });
+    meta = r.metadata; source = "language model"; by = { prompt: r.prompt, model: r.model, tries: r.tries };
+  } else {
+    meta = metadataFromIdea(idea, game); source = "typed idea";
+  }
+
+  // checks before posting: these warn on the Approve screen, you decide
+  const warnings: Warning[] = [];
+  const t = closestTitle(meta.youtube.title, used);
+  warnings.push({ id: "title", name: "Title unlike earlier ones", ok: t.score < GATE.title_similarity,
+    detail: t.title ? `closest: "${t.title}" (${Math.round(t.score * 100)}% alike, limit ${Math.round(GATE.title_similarity * 100)}%)` : "no earlier titles" });
+  const thumb = need(path.join(ctx.dirOf("thumbnail"), "thumbnail.jpg"), "thumbnail.jpg");
+  const mine = await pictureHash(ctx, thumb);
+  let near = { distance: 64, title: "" };
+  for (const e of earlier) {
+    const rep = path.join(e.folder, "final", "report.json");
+    const pic = path.join(e.folder, "final", "thumbnail.jpg");
+    let h: bigint | null = null;
+    try {
+      if (existsSync(rep)) { const v = readJson(rep).thumb_hash; if (typeof v === "string") h = BigInt(`0x${v}`); }
+      if (h === null && existsSync(pic)) h = await pictureHash(ctx, pic);
+    } catch { h = null; }
+    if (h === null) continue;
+    const d = hamming(mine, h);
+    if (d < near.distance) near = { distance: d, title: e.title };
+  }
+  warnings.push({ id: "thumbnail", name: "Thumbnail unlike earlier ones", ok: near.distance >= GATE.thumb_distance,
+    detail: near.title ? `closest: "${near.title}" (${near.distance} of 64 bits differ, needs ${GATE.thumb_distance})` : "no earlier thumbnails" });
+  for (const w of warnings) ctx.log(`${w.ok ? "PASS" : "WARN"}  ${w.name.padEnd(32)} ${w.detail}`);
+
+  const hash = mine.toString(16).padStart(16, "0");
+  writeJson(path.join(ctx.dir, "metadata.json"), { source, ...by, ...meta, warnings, thumb_hash: hash });
+  return { source, title: meta.youtube.title, warnings: warnings.filter((w) => !w.ok).map((w) => w.id), thumb_hash: hash, ...by };
+};
+
+// ---------------------------------------------------------------- 11. package
 export const pack: StageFn = async (ctx) => {
   const { tl } = timelineOf(ctx);
   const idea = Idea.parse(readJson(path.join(ctx.dirOf("script"), "idea.json")));
@@ -357,14 +436,13 @@ export const pack: StageFn = async (ctx) => {
   writeFileSync(path.join(final, `${name}.srt`), toSrt(tl.words));
   place(path.join(ctx.dirOf("thumbnail"), "thumbnail.jpg"), path.join(final, "thumbnail.jpg"));
   place(path.join(ctx.dirOf("thumbnail"), "cover.jpg"), path.join(final, "cover.jpg"));
-  const tags = [...new Set([...idea.tags, ...(game?.hashtags_base ?? []).map((h) => h.replace(/^#/, ""))])];
-  const hashtags = [...new Set([...(game?.hashtags_base ?? []), "#shorts"])].map((h) => (h.startsWith("#") ? h : `#${h}`));
-  const titleText = idea.title.join(" ").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+  const words = readJson(need(path.join(ctx.dirOf("metadata"), "metadata.json"), "metadata.json"));
+  const m = VideoMetadata.parse(words);
   const metadata = {
-    source: "typed idea (Claude or Ollama writes titles and descriptions from Phase 4)",
-    title: titleText.slice(0, 100),
-    description: [idea.description, game?.cta ?? "", hashtags.join(" ")].filter(Boolean).join("\n\n"),
-    tags, hashtags, made_for_kids: game?.audience?.made_for_kids ?? null, language: game?.languages?.[0] ?? "en",
+    source: words.source, prompt: words.prompt ?? null, model: words.model ?? null,
+    title: m.youtube.title, description: m.youtube.description, tags: m.youtube.tags, hashtags: m.instagram.hashtags,
+    platforms: { youtube: m.youtube, instagram: m.instagram, facebook: m.facebook }, thumbnail_text: m.thumbnail_text,
+    made_for_kids: game?.audience?.made_for_kids ?? null, language: game?.languages?.[0] ?? "en",
     files: { video: `${name}.mp4`, captions: `${name}.srt`, thumbnail: "thumbnail.jpg", cover: "cover.jpg" },
   };
   writeJson(path.join(final, "metadata.json"), metadata);
@@ -372,10 +450,11 @@ export const pack: StageFn = async (ctx) => {
   const report = {
     ...qcReport, file: path.basename(out), megabytes: Number((statSync(out).size / 1048576).toFixed(2)),
     profile: ctx.input.options?.profile ?? "test", rework: ctx.job.rework,
+    warnings: words.warnings ?? [], thumb_hash: words.thumb_hash ?? null, title: m.youtube.title,
   };
   writeJson(path.join(final, "report.json"), report);
   ctx.log(`final video: final/${name}.mp4 (${report.megabytes} MB), checks passed after ${ctx.job.rework.rounds} re-run(s)`);
   return { video: `final/${name}.mp4`, report: "final/report.json", passed: true, megabytes: report.megabytes,
     manifest: manifestPart({ files: [`final/${name}.mp4`, `final/${name}.srt`, "final/thumbnail.jpg", "final/cover.jpg", "final/metadata.json", "final/report.json", "final/licences.json"] }) };
 };
-export const VIDEO_STAGES: Record<string, StageFn> = { script, voice, sound, scene, render, look, edit, qc, thumbnail, package: pack };
+export const VIDEO_STAGES: Record<string, StageFn> = { script, voice, sound, scene, render, look, edit, qc, thumbnail, metadata, package: pack };

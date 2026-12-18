@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import {
-  ACTIONS, CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, WEATHER,
+  ACTIONS, CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
   maxWords, wordCount, type GameProfile, type IdeaRecord,
 } from "@beera/shared";
 import type { Db } from "./db.ts";
@@ -105,6 +105,12 @@ export class CreativeStore {
       .all(game) as { title: string }[];
     const ideas = this.past(game).map((p) => p.title);
     return [...new Set([...jobs.map((j) => j.title), ...ideas])];
+  }
+
+  /** Finished videos of the game other than this job, newest first (for the title and thumbnail checks). */
+  earlierVideos(game: string, notJob: string, limit = 20) {
+    return this.sql.prepare(`SELECT id, title, folder FROM jobs WHERE game_slug = ? AND kind = 'video' AND status = 'done' AND id <> ?
+      ORDER BY created_at DESC LIMIT ?`).all(game, notJob, limit) as { id: string; title: string; folder: string }[];
   }
 
   /** The newest videos of the game, for the writer to know what the channel already made. */
@@ -355,4 +361,43 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   store.decide(rec.id, "used", null, ctx.job.id);
   ctx.log(`shot list written from idea ${rec.id} by ${provider.model} (${prompt.ref}, ${tries} tr${tries === 1 ? "y" : "ies"})`);
   return value;
+}
+
+// ---------------------------------------------------------------- stage 11: titles and tags
+const hashtag = (h: string) => (h.startsWith("#") ? h : `#${h}`);
+
+/** Problems with metadata against the channel's rules: length, honesty markers, used titles, hashtags, CTA. */
+export function metadataProblems(m: VideoMetadata, o: { used: string[]; hashtags: string[]; cta: string }) {
+  const p: string[] = [];
+  if (m.youtube.title.length > 70) p.push(`youtube.title has ${m.youtube.title.length} characters; keep it under 70.`);
+  for (const [where, t] of [["youtube.title", m.youtube.title], ["facebook.title", m.facebook.title]] as const) {
+    const c = closestTitle(t, o.used);
+    if (c.score >= GATE.title_similarity) p.push(`${where} "${t}" is too close to the used title "${c.title}"; write a different one.`);
+  }
+  const have = new Set(m.instagram.hashtags.map((h) => hashtag(h).toLowerCase()));
+  const missing = o.hashtags.map(hashtag).filter((h) => !have.has(h.toLowerCase()));
+  if (missing.length) p.push(`instagram.hashtags must include ${missing.join(" ")}.`);
+  if (o.cta && !m.youtube.description.includes(o.cta.trim())) p.push(`youtube.description must end with: ${o.cta.trim()}`);
+  return p;
+}
+
+/** The model writes the words around the finished video (videos made from an approved idea). */
+export async function metadataFromModel(ctx: StageContext, o: { narration: string; title_card: string; game: GameProfile; used: string[] }) {
+  const { store, provider } = creative(ctx);
+  const prompt = loadPrompt(ctx.env.repo, "metadata");
+  const hashtags = o.game.hashtags_base ?? [];
+  const cta = o.game.cta ?? "";
+  const messages = fill(prompt, {
+    game_name: o.game.name, narration: o.narration, title_card: o.title_card, format: ctx.job.format,
+    language: o.game.languages?.[0] === "en" ? "English" : (o.game.languages?.[0] ?? "English"),
+    cta: cta || "(none)", hashtags_base: hashtags.map(hashtag).join(" ") || "(none)",
+    used_titles: lines(o.used.slice(0, 60)), made_for_kids: o.game.audience?.made_for_kids ? "made for kids" : "not made for kids",
+  });
+  ctx.progress(0.3, `${provider.model} is writing the titles`);
+  const { value, tries } = await askJson({
+    provider, store, budget: ctx.env.settings().llm.monthly_budget_usd, messages, schema: VideoMetadata, prompt: prompt.ref,
+    job: ctx.job.id, stage: "metadata", signal: ctx.signal, log: ctx.log, temperature: 0.7,
+    check: (v) => metadataProblems(v, { used: o.used, hashtags, cta }),
+  });
+  return { metadata: value, prompt: prompt.ref, model: provider.model, tries };
 }

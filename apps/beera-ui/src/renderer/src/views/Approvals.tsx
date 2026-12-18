@@ -10,7 +10,9 @@ import { Button, Card, Empty, ErrorBox, SectionTitle, Textarea, cn } from "../co
 
 type Report = { passed: boolean; file: string; megabytes: number; profile: string;
   checks: { id?: string; name: string; ok: boolean; detail: string; blame?: string | null }[];
-  rework?: { rounds: number; history: { round: number; target: string; checks: string[] }[] } };
+  rework?: { rounds: number; history: { round: number; target: string; checks: string[] }[] };
+  // Phase 4: checks that only warn (title and thumbnail unlike earlier videos), and the title it will use
+  warnings?: { id: string; name: string; ok: boolean; detail: string }[]; title?: string };
 type Compare = { recipe: Record<string, string> | null; labels: Record<string, string>;
   others: { id: string; title: string; finished_at: string | null; review: string; changed: string[]; same: string[]; too_similar: boolean }[] };
 
@@ -111,6 +113,22 @@ function Detail({ job }: { job: Job }) {
               ))}
             </div>
           </div>
+
+          {(r.warnings?.length ?? 0) > 0 && (
+            <div>
+              <SectionTitle>Before posting</SectionTitle>
+              {r.title && <div className="mb-2 text-[12.5px] text-muted">Title: <span className="text-ink">{r.title}</span></div>}
+              <div className="space-y-2 text-[12.5px]">
+                {r.warnings!.map((w) => (
+                  <div key={w.id} className="flex items-start gap-2.5">
+                    <span className={cn("mt-0.5 inline-flex h-5 w-12 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold", w.ok ? "bg-ok/15 text-accent-soft" : "bg-warn/15 text-warn")}>{w.ok ? "Pass" : "Look"}</span>
+                    <span className="min-w-0"><span className="block">{w.name}</span><span className="block text-[11.5px] text-dim">{w.detail}</span></span>
+                  </div>
+                ))}
+              </div>
+              {r.warnings!.some((w) => !w.ok) && <div className="mt-2 text-[11.5px] text-warn">These only warn. You decide whether it is different enough.</div>}
+            </div>
+          )}
 
           {cmp.data?.recipe && (
             <div>

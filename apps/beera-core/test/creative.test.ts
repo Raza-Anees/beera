@@ -7,7 +7,7 @@ import { z } from "zod";
 import { EXAMPLE_IDEA, GameProfile, Idea, type IdeaDraft, type Job, type NewJob, type Stage } from "@beera/shared";
 import type { LlmAnswer, LlmProvider, LlmRequest } from "../src/llm.ts";
 import { providerFor } from "../src/llm.ts";
-import { askJson, ideation, shotListFromIdea, shotListProblems, uniqueness } from "../src/creative.ts";
+import { askJson, ideation, metadataFromModel, shotListFromIdea, shotListProblems, uniqueness } from "../src/creative.ts";
 import { stageDir, type StageContext } from "../src/runner.ts";
 import { REPO } from "../src/config.ts";
 import { tempHome } from "./helpers.ts";
@@ -168,6 +168,26 @@ describe("an ideas job", () => {
       expect(core.creative.get(gary.id)!.status).toBe("used");
       // a retry keeps the shot list it already has
       expect(await shotListFromIdea(ctxFor(video, "script", new FakeLlm([])))).toEqual(shot);
+    } finally {
+      close();
+    }
+  });
+
+  it("has the model write titles, and sends back a title that copies an old one", async () => {
+    const { core, ctxFor, close } = await setup();
+    try {
+      const job = core.createJob({ game: "minecraft", kind: "video", format: "short_30", idea: EXAMPLE_IDEA, options: { profile: "smoke" } as never });
+      core.queue.cancel(job.id);
+      const words = (title: string) => JSON.stringify({
+        youtube: { title, description: "Steve has one torch.", tags: ["minecraft"], pinned_comment: "Part two?" },
+        instagram: { caption: "One torch, one night.", hashtags: ["#shorts"] }, facebook: { title, description: "Steve has one torch." },
+        thumbnail_text: ["ONE TORCH"],
+      });
+      const llm = new FakeLlm([words("Gary Builds A House"), words("One Torch, One Long Night")]);
+      const r = await metadataFromModel(ctxFor(job, "metadata", llm), { narration: "Steve had one torch left.", title_card: "THE LAST TORCH", game: minecraft, used: ["GARY BUILDS A HOUSE"] });
+      expect(r).toMatchObject({ prompt: "metadata@1", tries: 2 });
+      expect(r.metadata.youtube.title).toBe("One Torch, One Long Night");
+      expect(llm.asked[1]!.messages.at(-1)!.content).toMatch(/too close to the used title "GARY BUILDS A HOUSE"/);
     } finally {
       close();
     }

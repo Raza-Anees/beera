@@ -76,7 +76,7 @@ Migration 3 adds two tables:
 
 ## Tests
 
-73 tests in all. The new ones are in `test/creative.test.ts` and `test/uniqueness.test.ts`. A fake model stands in for Ollama, so they run without it. They cover:
+78 tests in all. The new ones are in `test/creative.test.ts`, `test/metadata.test.ts` and `test/uniqueness.test.ts`. A fake model stands in for Ollama, so they run without it. They cover:
 - a broken answer sent back, and giving up after 3 tries
 - Claude refused
 - a 3-idea batch where the near copy is turned away
@@ -84,9 +84,53 @@ Migration 3 adds two tables:
 - the shot list fixed after a zombie-in-daylight answer, and reused on retry
 - the status when Ollama is down
 
+## Titles and tags (stage 10 of 11)
+
+A video job now has 11 stages: a **Titles and tags** stage (`metadata`) runs between Thumbnail and Package.
+
+- **Video from an approved idea:** the model writes the words (`prompts/metadata.md`):
+  - YouTube: title, description, up to 15 tags and a pinned comment
+  - Instagram: caption and hashtags
+  - Facebook: title and description
+  - 3 thumbnail texts
+
+  An answer is sent back when:
+  - the title is 70 characters or more
+  - the title is too close to a used title
+  - the game's hashtags are missing
+  - the description lacks the game's call to action
+- **Typed idea:** the words come from the idea as before, now in the same shape, and no model is needed.
+- **Two checks that only warn.** They are shown under *Before posting* on the Approve screen, and you decide:
+  - **Title unlike earlier ones.** Compared with earlier finished videos and other ideas; 80% alike or more warns. A sequel title like "The Last Torch Returns" is 83% alike "The Last Torch".
+  - **Thumbnail unlike earlier ones.** A 64-bit picture hash of the thumbnail is compared with earlier videos' thumbnails; fewer than 10 differing bits warns.
+
+  Each video's hash is kept in `final/report.json`.
+- `final/metadata.json` has the words for each platform, the model and prompt that wrote them, and the shared title and tags.
+
+**Checked on a real smoke video** (job 20261218-173628-2166), all 11 stages. It repeats an earlier video, so both warnings fired:
+- the title is 100% alike "THE LAST TORCH"
+- only 2 of 64 thumbnail bits differ
+
+## On the gaming PC
+
+Ollama goes on the gaming PC (RX 6800 XT, 16 GB). It is free.
+
+1. Install Ollama from ollama.com (Windows installer). It supports the 6800 XT.
+2. Download the two models:
+
+   ```powershell
+   ollama pull qwen2.5:14b
+   ```
+
+   ```powershell
+   ollama pull nomic-embed-text
+   ```
+3. In Beera, go to Settings > Models and set *Writes ideas and scripts* to `qwen2.5:14b`. The Ideas screen then says the model is ready.
+
+If 14b is too slow while Blender renders, use `qwen2.5:7b`. One GPU job runs at a time (docs/DECISIONS.md), so the model and a render share the card in turns.
+
 ## Not done yet
 
-- **Not run with a real model.** Ollama is not installed on this PC, and downloading it needs your OK. Until then the ideas flow is checked only with the fake model.
-- **Titles and tags** (`metadata`, prompt written) are not a stage yet. Today the title comes from the idea's title card.
-- **Thumbnail variants and the picture-similarity check.** The hash is written and tested in `uniqueness.ts`, but not used by a stage yet.
+- **Not run with a real model.** Ollama goes on the gaming PC (you decided 2026-12-18). Until then, ideas, shot lists and titles from the model are checked only with the fake model.
+- **Thumbnail variants.** The thumbnail is checked against earlier ones, but Beera doesn't yet make 3 versions to choose from. When it looks too alike, you see a warning.
 - Learning from the numbers (views, retention) comes in Phase 6. Until then `learnings` tells the writer there are none.

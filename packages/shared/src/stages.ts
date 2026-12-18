@@ -39,6 +39,9 @@ export const VIDEO_PIPELINE: StageDef[] = [
   { name: "edit", title: "Edit", pool: "cpu", weight: 4, max_attempts: 2, timeout_s: 3600 },
   { name: "qc", title: "Quality checks", pool: "cpu", weight: 2, max_attempts: 2, timeout_s: 1800 },
   { name: "thumbnail", title: "Thumbnail", pool: "gpu", weight: 2, max_attempts: 2, timeout_s: 1800 },
+  // Phase 4: titles, description, tags per platform (the model writes them for an approved idea), and
+  // the title and thumbnail compared with earlier videos
+  { name: "metadata", title: "Titles and tags", pool: "net", weight: 1, max_attempts: 2, timeout_s: 1800 },
   { name: "package", title: "Package", pool: "cpu", weight: 1, max_attempts: 2, timeout_s: 900 },
 ];
 
