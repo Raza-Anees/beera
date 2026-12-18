@@ -16,7 +16,7 @@ function Tools({ settings }: { settings: Settings }) {
     onSuccess: (s) => { queryClient.setQueryData(["settings"], s); detect.mutate(); },
   });
   return (
-    <Card className="p-4">
+    <Card className="p-6">
       <SectionTitle right={<Button size="sm" onClick={() => detect.mutate()} disabled={detect.isPending}><RefreshCw size={13} className={detect.isPending ? "animate-spin" : ""} /> Find again</Button>}>
         Tools
       </SectionTitle>
@@ -55,7 +55,7 @@ function Pools({ settings }: { settings: Settings }) {
   });
   const pool = (k: keyof Settings["pools"], v: number) => setS({ ...s, pools: { ...s.pools, [k]: v } });
   return (
-    <Card className="p-4">
+    <Card className="p-6">
       <SectionTitle>Work pools and folders</SectionTitle>
       <div className="grid grid-cols-3 gap-3">
         <Field label="GPU jobs at once" hint="Blender renders. Keep at 1: a second render on the same card is slower, not faster.">
@@ -83,7 +83,7 @@ function Pools({ settings }: { settings: Settings }) {
 function CoreBox() {
   const st = useQuery(statusQuery);
   return (
-    <Card className="p-4">
+    <Card className="p-6">
       <SectionTitle>Core</SectionTitle>
       {st.data && (
         <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-y-1.5 text-[13px]">
@@ -107,7 +107,7 @@ export function SettingsView() {
   if (settings.error) return <div className="p-6"><ErrorBox error={(settings.error as ApiError).error} /></div>;
   if (!settings.data) return <div className="p-6 text-dim">Loading...</div>;
   return (
-    <div className="p-6 grid grid-cols-[minmax(0,1fr)_380px] gap-5 max-w-[1300px] items-start">
+    <div className="px-8 pb-10 pt-1 grid grid-cols-[minmax(0,1fr)_380px] gap-6 max-w-[1300px] items-start">
       <div className="space-y-5">
         <Tools settings={settings.data} />
       </div>

@@ -100,6 +100,7 @@ async function capture(dir: string) {
     // BEERA_CAPTURE_SCROLL=1 also saves the bottom of the screen (the job list under the form)
     if (process.env.BEERA_CAPTURE_SCROLL) {
       await win!.webContents.executeJavaScript(`document.querySelectorAll("*").forEach((e) => { if (e.scrollHeight > e.clientHeight + 50) e.scrollTop = e.scrollHeight; })`);
+      win!.webContents.invalidate(); // a hidden window may not repaint on its own after a scroll
       await wait(1500);
       const low = await win!.webContents.capturePage();
       writeFileSync(path.join(dir, `${view.replace(/[^\w-]+/g, "_")}-bottom.png`), low.toPNG());

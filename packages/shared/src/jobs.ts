@@ -32,6 +32,8 @@ export type StageError = z.infer<typeof StageError>;
 // dummy: practice stages (Phase 1). video: a real short from a typed idea (Phase 2)
 export const JobKind = z.enum(["dummy", "video"]);
 export const PROFILES = ["smoke", "test", "final"] as const;
+export const FAULTS = ["silence", "freeze", "loudness", "black"] as const;
+export type Fault = (typeof FAULTS)[number];
 
 export const NewJob = z.object({
   game: z.string().min(1),
@@ -45,7 +47,9 @@ export const NewJob = z.object({
     fail_once: z.string().default(""),
     // video jobs: smoke = tiny and fast (tests), test = EEVEE 720x1280, final = Cycles on the GPU 1080x1920
     profile: z.enum(PROFILES).default("test"),
-  }).default({ seconds: 40, fail_once: "", profile: "test" }),
+    // video jobs, for testing the quality checks: the edit spoils its first output on purpose
+    break: z.array(z.enum(FAULTS)).default([]),
+  }).default({ seconds: 40, fail_once: "", profile: "test", break: [] }),
   // video jobs: the idea, checked against the Idea rules by the script stage
   idea: z.unknown().optional(),
 });
@@ -70,6 +74,26 @@ export const Stage = z.object({
 });
 export type Stage = z.infer<typeof Stage>;
 
+// your decision on a finished video (Phase 3); Phase 5 publishes only approved videos
+export const REVIEW_STATUS = ["none", "pending", "approved", "rejected"] as const;
+export const Review = z.object({
+  status: z.enum(REVIEW_STATUS),
+  notes: z.string(),
+  at: z.string().nullable(),
+});
+export type Review = z.infer<typeof Review>;
+
+// the quality checks sent the job back to an earlier stage (at most twice per job)
+export const ReworkRound = z.object({
+  round: z.number(),
+  at: z.string(),
+  target: z.string(),
+  checks: z.array(z.string()),
+});
+export const Rework = z.object({ rounds: z.number(), history: z.array(ReworkRound) });
+export type Rework = z.infer<typeof Rework>;
+export const MAX_REWORK = 2;
+
 export const Job = z.object({
   id: z.string(),
   game_slug: z.string(),
@@ -83,5 +107,25 @@ export const Job = z.object({
   error: StageError.nullable(),
   folder: z.string(),
   stages: z.array(Stage).default([]),
+  review: Review.default({ status: "none", notes: "", at: null }),
+  rework: Rework.default({ rounds: 0, history: [] }),
 });
 export type Job = z.infer<typeof Job>;
+
+// one quality check: what it found, and which stage is re-run when it fails (null: tell you instead)
+export const QcCheck = z.object({
+  id: z.string(),
+  name: z.string(),
+  ok: z.boolean(),
+  detail: z.string(),
+  blame: z.string().nullable(),
+});
+export type QcCheck = z.infer<typeof QcCheck>;
+
+// what a failed check found, in plain words ("the checks found a frozen picture, silence")
+export const PROBLEM_WORDS: Record<string, string> = {
+  mix: "narration hard to hear", length: "the wrong length", size: "the wrong frame size", fps: "the wrong frame rate",
+  codec: "the wrong colour range or codec", bitrate: "the wrong bitrate", loudness: "the wrong loudness", peak: "peaks that are too loud",
+  freeze: "a frozen picture", black: "a black gap", silence: "silence", zone: "text in the button zone", licences: "an unknown licence",
+};
+export const problems = (ids: string[]) => ids.map((id) => PROBLEM_WORDS[id] ?? id).join(", ");

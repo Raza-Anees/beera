@@ -12,8 +12,8 @@ store_links:
 audience:
   age_min: 13
   age_max: 99
-  # not decided yet: publishing stays blocked until you choose
-  made_for_kids: null
+  # you decided (2026-12-18): not made for kids
+  made_for_kids: false
 languages:
   - en
 brand:
@@ -65,10 +65,27 @@ accounts:
   instagram:
     account_id: ""
     token_ref: ""
-schedule: []
+# your plan (2026-12-18): 1 long video (5-10 min) and 2 shorts. You did not say per day or per week;
+# this reads it as per day. Times are Pakistan time. Phase 5 uses this; nothing posts without your approval.
+schedule:
+  - platform: youtube
+    format: long
+    per: day
+    count: 1
+    windows: [{ start: "18:00", end: "20:00" }]
+    timezone: Asia/Karachi
+    daily_cap: 1
+  - platform: youtube
+    format: short_60
+    per: day
+    count: 2
+    windows: [{ start: "13:00", end: "14:00" }, { start: "20:00", end: "21:00" }]
+    timezone: Asia/Karachi
+    daily_cap: 2
 formats_enabled:
   - short_30
   - short_60
+  - long
 # off by default; nothing is posted without your approval
 auto_publish: false
 hashtags_base:

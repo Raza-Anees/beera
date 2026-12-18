@@ -8,16 +8,16 @@ import type { StageError } from "@beera/shared";
 export const cn = (...v: ClassValue[]) => twMerge(clsx(v));
 
 const button = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-md text-[13px] font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-accent cursor-pointer whitespace-nowrap",
+  "inline-flex items-center justify-center gap-1.5 rounded-xl text-[13px] font-semibold transition-[background,border-color,box-shadow,filter] disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft cursor-pointer whitespace-nowrap",
   {
     variants: {
       variant: {
-        primary: "bg-accent text-accent-ink hover:bg-yellow-300",
-        secondary: "bg-panel-2 border border-line hover:border-dim",
-        ghost: "hover:bg-panel-2 text-dim hover:text-ink",
-        danger: "border border-bad/40 text-bad hover:bg-bad/10",
+        primary: "bg-brand text-accent-ink font-display glow hover:brightness-110",
+        secondary: "bg-panel border border-line-2 text-soft hover:border-accent-soft/50 hover:text-ink",
+        ghost: "hover:bg-accent/10 text-muted hover:text-ink",
+        danger: "border border-warn/45 text-warn bg-warn/5 hover:bg-warn/10",
       },
-      size: { sm: "h-7 px-2.5", md: "h-8 px-3.5" },
+      size: { sm: "h-8 px-3", md: "h-10 px-4", lg: "h-12 px-6 text-[15px] rounded-2xl" },
     },
     defaultVariants: { variant: "secondary", size: "md" },
   },
@@ -28,19 +28,19 @@ export function Button({ className, variant, size, ...p }: ButtonHTMLAttributes<
 }
 
 export function Card({ className, ...p }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-lg border border-line bg-panel", className)} {...p} />;
+  return <div className={cn("rounded-3xl border border-line bg-panel", className)} {...p} />;
 }
 
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="flex items-center justify-between mb-3">
-      <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-dim">{children}</h2>
+      <h2 className="font-display text-[16px] font-semibold text-ink">{children}</h2>
       {right}
     </div>
   );
 }
 
-const field = "w-full rounded-md border border-line bg-bg px-2.5 h-8 text-[13px] outline-none focus:border-accent/70 placeholder:text-dim/60";
+const field = "w-full rounded-xl border border-line-2 bg-bg px-3 h-10 text-[13px] outline-none transition-colors focus:border-accent placeholder:text-dim/70";
 
 export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(field, className)} {...p} />;
@@ -57,7 +57,7 @@ export function Textarea({ className, ...p }: TextareaHTMLAttributes<HTMLTextAre
 export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
   return (
     <label className={cn("block", className)}>
-      <span className="block text-[12px] text-dim mb-1">{label}</span>
+      <span className="block text-[12px] font-medium text-dim mb-1.5">{label}</span>
       {children}
       {hint && <span className="block text-[11px] text-dim/70 mt-1">{hint}</span>}
     </label>
@@ -65,18 +65,18 @@ export function Field({ label, hint, children, className }: { label: string; hin
 }
 
 const TONES = {
-  queued: "bg-wait/60 text-ink", waiting: "bg-wait/40 text-dim", running: "bg-run/15 text-run",
-  done: "bg-ok/15 text-ok", failed: "bg-bad/15 text-bad", cancelled: "bg-wait/50 text-dim", skipped: "bg-wait/40 text-dim",
+  queued: "bg-chip text-soft", waiting: "bg-chip text-dim", running: "bg-run/15 text-run",
+  done: "bg-ok/15 text-accent-soft", failed: "bg-bad/15 text-bad", cancelled: "bg-chip text-dim", skipped: "bg-chip text-dim",
 } as const;
 
 export function StatusBadge({ status }: { status: keyof typeof TONES }) {
-  return <span className={cn("inline-flex h-5 items-center rounded px-1.5 text-[11px] font-semibold uppercase tracking-wide", TONES[status])}>{status}</span>;
+  return <span className={cn("inline-flex h-6 items-center rounded-full px-2.5 text-[11px] font-semibold capitalize", TONES[status])}>{status}</span>;
 }
 
 export function ErrorBox({ error }: { error: StageError | { message: string; hint?: string } | null | undefined }) {
   if (!error) return null;
   return (
-    <div className="rounded-md border border-bad/40 bg-bad/10 px-3 py-2 text-[13px]">
+    <div className="rounded-2xl border border-bad/40 bg-bad/10 px-4 py-3 text-[13px]">
       <div className="text-bad whitespace-pre-wrap">{error.message}</div>
       {error.hint && <div className="text-dim mt-1">What to do: {error.hint}</div>}
     </div>
@@ -84,5 +84,10 @@ export function ErrorBox({ error }: { error: StageError | { message: string; hin
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg border border-dashed border-line px-4 py-8 text-center text-dim">{children}</div>;
+  return <div className="rounded-3xl border border-dashed border-line-2 px-4 py-10 text-center text-dim">{children}</div>;
+}
+
+/** Beera's avatar. */
+export function Orb({ size = 36, className }: { size?: number; className?: string }) {
+  return <div aria-hidden="true" className={cn("orb breathe shrink-0", className)} style={{ width: size, height: size }} />;
 }

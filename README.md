@@ -2,9 +2,20 @@
 
 Control centre for the game-video pipeline. The full plan is in [docs/BUILD_SPEC.md](docs/BUILD_SPEC.md).
 
-**Status: Phase 2.** Type a video idea in the window and Beera makes the finished short: voice, word
-timing, music, the 3D scene, render, colour, edit, thumbnail, loudness and checks. It is built for one
-game (Minecraft) so far. How it works, and what is still missing: [docs/PHASE2.md](docs/PHASE2.md).
+**Status: Phase 3.** Type a video idea in the window and Beera makes the finished short. The steps are:
+- voice and word timing
+- music
+- the 3D scene and the render
+- colour
+- edit, with loudness mastering
+- 13 quality checks
+- thumbnail
+
+When a check fails, the stage that caused it runs again, at most twice. Finished videos wait on the
+**Approve** screen for your yes; nothing is ever posted. It is built for one game (Minecraft) so far.
+
+How it works: [docs/PHASE2.md](docs/PHASE2.md) for the pipeline, [docs/PHASE3.md](docs/PHASE3.md) for the
+checks and approval. Your answers and my suggestions are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Start it
 

@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Clapperboard, Gamepad2, Settings2, Power } from "lucide-react";
-import { statusQuery, useLink } from "./lib/api";
-import { Button, cn } from "./components/ui";
+import { Clapperboard, Gamepad2, Settings2, Power, BadgeCheck } from "lucide-react";
+import type { Job } from "@beera/shared";
+import { api, statusQuery, useLink } from "./lib/api";
+import { Button, Orb, cn } from "./components/ui";
 import { Jobs } from "./views/Jobs";
+import { Approvals } from "./views/Approvals";
 import { Games } from "./views/Games";
 import { SettingsView } from "./views/Settings";
 
 const VIEWS = [
-  { id: "jobs", label: "Jobs", icon: Clapperboard },
-  { id: "games", label: "Games", icon: Gamepad2 },
-  { id: "settings", label: "Settings", icon: Settings2 },
+  { id: "jobs", label: "Videos", icon: Clapperboard, say: "Tell me a story and I'll make the video." },
+  { id: "approve", label: "Approve", icon: BadgeCheck, say: "Finished videos wait here for your yes. I never post without it." },
+  { id: "games", label: "Games", icon: Gamepad2, say: "The games I make videos for, and their rules." },
+  { id: "settings", label: "Settings", icon: Settings2, say: "My tools, my work pools and the core." },
 ] as const;
 type View = (typeof VIEWS)[number]["id"];
 
@@ -24,23 +27,27 @@ function StatusBar() {
   const live = useLink((s) => s.status);
   const q = useQuery(statusQuery);
   const s = q.data ?? live;
-  const dot = link === "online" ? "bg-ok" : link === "connecting" ? "bg-accent" : "bg-bad";
+  const dot = link === "online" ? "bg-accent shadow-[0_0_10px_#ff4d9d]" : link === "connecting" ? "bg-run" : "bg-bad";
+  const pill = "inline-flex h-8 items-center gap-2 rounded-full border border-line bg-panel px-3 tabular-nums";
   return (
-    <div className="flex items-center gap-5 text-[12px] text-dim">
-      <span className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 text-[12px] text-muted">
+      <span className={pill} title={s?.pid ? `process ${s.pid}` : undefined}>
         <span className={cn("h-2 w-2 rounded-full", dot)} />
-        {link === "online" ? `Core ${s?.version ?? ""} · process ${s?.pid ?? "?"}` : link === "connecting" ? "Connecting to core..." : "Core not running"}
+        {link === "online" ? `Core ${s?.version ?? ""}` : link === "connecting" ? "Connecting to the core..." : "Core not running"}
       </span>
       {s && link === "online" && (
         <>
-          {s.pools.map((p) => (
-            <span key={p.pool} className="tabular-nums">
-              <span className="uppercase">{p.pool}</span> {p.busy}/{p.size}
-              {p.queued > 0 && <span className="text-dim/70"> +{p.queued} waiting</span>}
-            </span>
-          ))}
-          <span className="tabular-nums">
-            jobs: {s.jobs.running} running · {s.jobs.queued} queued · {s.jobs.done} done{s.jobs.failed ? ` · ${s.jobs.failed} failed` : ""}
+          <span className={pill} title="Work pools: busy / size">
+            {s.pools.map((p, i) => (
+              <span key={p.pool}>
+                {i > 0 && <span className="text-dim mr-2">·</span>}
+                <span className="uppercase">{p.pool}</span> {p.busy}/{p.size}
+                {p.queued > 0 && <span className="text-dim"> +{p.queued}</span>}
+              </span>
+            ))}
+          </span>
+          <span className={pill}>
+            {s.jobs.running} running · {s.jobs.queued} queued · {s.jobs.done} done{s.jobs.failed ? ` · ${s.jobs.failed} failed` : ""}
           </span>
         </>
       )}
@@ -61,39 +68,56 @@ export function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
 
+  const link = useLink((s) => s.state);
+  const current = VIEWS.find((v) => v.id === view)!;
+  const waiting = useQuery({ queryKey: ["reviews", "pending"], queryFn: () => api<Job[]>("GET", "/api/reviews?status=pending"), enabled: link === "online" }).data?.length ?? 0;
   return (
     <div className="flex h-full">
-      <nav className="w-[200px] shrink-0 border-r border-line bg-panel flex flex-col">
-        <div className="px-5 pt-5 pb-6">
-          <div className="text-[22px] font-black tracking-tight leading-none">
-            BEER<span className="text-accent">A</span>
+      <nav className="w-[232px] shrink-0 border-r border-[#22121f] bg-[#0f0812] flex flex-col px-4 py-6">
+        <div className="flex items-center gap-3 px-2 pb-7">
+          <Orb size={38} />
+          <div>
+            <div className="font-display text-[22px] font-bold leading-none tracking-[-0.02em]">Beera</div>
+            <div className="text-[12px] text-dim mt-1">your video agent</div>
           </div>
-          <div className="text-[11px] text-dim mt-1.5">game-video control centre</div>
         </div>
         {VIEWS.map((v) => (
           <a
             key={v.id}
             href={`#${v.id}`}
+            aria-current={view === v.id ? "page" : undefined}
             className={cn(
-              "mx-2 mb-0.5 flex items-center gap-2.5 rounded-md px-3 h-9 text-[13px] no-underline",
-              view === v.id ? "bg-panel-2 text-ink" : "text-dim hover:text-ink hover:bg-panel-2/60",
+              "mb-1 flex items-center gap-3 rounded-2xl px-4 h-11 text-[14px] no-underline transition-colors",
+              view === v.id ? "bg-brand-soft text-ink font-semibold shadow-[inset_0_0_0_1px_rgb(255_140_198/0.28)]" : "text-muted hover:text-ink hover:bg-accent/8",
             )}
           >
-            <v.icon size={16} className={view === v.id ? "text-accent" : ""} />
+            <v.icon size={18} className={view === v.id ? "text-accent-soft" : ""} />
             {v.label}
+            {v.id === "approve" && waiting > 0 && <span className="ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-accent-ink">{waiting}</span>}
           </a>
         ))}
-        <div className="mt-auto p-4 text-[11px] leading-relaxed text-dim/70">
-          Phase 2: real videos from a typed idea. Closing this window keeps the core running in the tray.
+        <div className="mt-auto rounded-2xl border border-line bg-panel p-4 flex items-center gap-3">
+          <span className={cn("breathe h-3 w-3 shrink-0 rounded-full", link === "online" ? "bg-accent shadow-[0_0_14px_#ff4d9d]" : "bg-bad")} />
+          <div className="text-[12px] leading-snug text-muted">
+            <div className="font-semibold text-ink">{link === "online" ? "Beera is online" : link === "connecting" ? "Waking up..." : "Beera is resting"}</div>
+            Closing this window keeps me working in the tray.
+          </div>
         </div>
       </nav>
-      <main className="flex-1 min-w-0 flex flex-col">
-        <header className="h-12 shrink-0 border-b border-line px-6 flex items-center justify-between">
-          <h1 className="text-[15px] font-semibold">{VIEWS.find((v) => v.id === view)!.label}</h1>
+      <main className="relative flex-1 min-w-0 flex flex-col">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="ambient absolute -top-64 -right-40 h-[720px] w-[720px] rounded-full" />
+        </div>
+        <header className="relative shrink-0 px-8 pt-7 pb-5 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-[28px] font-semibold leading-tight tracking-[-0.02em]">{current.label}</h1>
+            <div className="text-[14px] text-muted mt-1">{current.say}</div>
+          </div>
           <StatusBar />
         </header>
-        <div className="flex-1 overflow-auto">
+        <div key={view} className="relative flex-1 overflow-auto">
           {view === "jobs" && <Jobs />}
+          {view === "approve" && <Approvals />}
           {view === "games" && <Games />}
           {view === "settings" && <SettingsView />}
         </div>

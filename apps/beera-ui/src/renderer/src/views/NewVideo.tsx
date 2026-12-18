@@ -64,10 +64,11 @@ function BeatCard({ i, beat, onChange, onRemove, problems }: { i: number; beat: 
   const setShot = (k: number, s: Shot) => onChange({ ...beat, shots: shots.map((x, j) => (j === k ? s : x)) });
   const setCue = (k: number, c: Cue) => onChange({ ...beat, sfx: sfx.map((x, j) => (j === k ? c : x)) });
   return (
-    <div className={cn("rounded-md border bg-bg/50 p-3 space-y-2.5", problems.length ? "border-bad/60" : "border-line")}>
-      <div className="flex items-center gap-2">
-        <span className="text-[12px] font-semibold text-accent">Beat {i + 1}</span>
-        <span className="text-[11px] text-dim">{beat.text.split(/\s+/).filter(Boolean).length} words</span>
+    <div className={cn("rounded-2xl border bg-panel-2/60 p-4 space-y-3", problems.length ? "border-bad/60" : "border-line")}>
+      <div className="flex items-center gap-2.5">
+        <span className="grid h-8 w-8 place-items-center rounded-full bg-brand font-display text-[13px] font-bold text-accent-ink">{i + 1}</span>
+        <span className="font-display text-[14px] font-semibold">Beat {i + 1}</span>
+        <span className="rounded-full bg-chip px-2.5 py-0.5 text-[11px] text-muted">{beat.text.split(/\s+/).filter(Boolean).length} words</span>
         <span className="ml-auto" />
         <Button size="sm" variant="ghost" title="Remove this beat" onClick={onRemove}><Trash2 size={13} /></Button>
       </div>
@@ -90,10 +91,10 @@ function BeatCard({ i, beat, onChange, onRemove, problems }: { i: number; beat: 
           </Button>
         )}
         {sfx.map((c, k) => (
-          <span key={k} className="flex items-center gap-1 rounded border border-line px-1.5 py-1">
-            <Select className="h-7 w-24 text-[12px]" value={c.type} onChange={(e) => setCue(k, { ...c, type: e.target.value as Cue["type"] })}><Opts values={SFX} /></Select>
+          <span key={k} className="flex items-center gap-1.5 rounded-full border border-line-2 bg-bg px-2 py-1">
+            <Select className="h-7 w-24 rounded-full text-[12px]" value={c.type} onChange={(e) => setCue(k, { ...c, type: e.target.value as Cue["type"] })}><Opts values={SFX} /></Select>
             <span className="text-[11px] text-dim">on</span>
-            <Input className="h-7 w-24 text-[12px]" value={c.word ?? ""} placeholder="word" onChange={(e) => setCue(k, { ...c, word: e.target.value || undefined })} />
+            <Input className="h-7 w-24 rounded-full text-[12px]" value={c.word ?? ""} placeholder="word" onChange={(e) => setCue(k, { ...c, word: e.target.value || undefined })} />
             <button className="text-dim hover:text-bad" title="Remove" onClick={() => onChange({ ...beat, sfx: sfx.filter((_, j) => j !== k) })}><Trash2 size={12} /></button>
           </span>
         ))}
@@ -117,6 +118,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
   const [format, setFormat] = useState<"short_30" | "short_60">("short_30");
   const fmt = formats.includes(format) ? format : formats[0] ?? "short_30";
   const [profile, setProfile] = useState<"test" | "final" | "smoke">("test");
+  const [spoil, setSpoil] = useState(false);
   const [idea, setIdea] = useState<IdeaInput>(() => clone(EXAMPLE_IDEA));
   const [json, setJson] = useState<string | null>(null);
   const [jsonError, setJsonError] = useState("");
@@ -134,7 +136,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
   const start = useMutation({
     mutationFn: () => api<Job>("POST", "/api/jobs", {
       game: chosen, kind: "video", format: fmt, title: (idea.title ?? []).join(" ") || "Video",
-      options: { profile }, idea,
+      options: { profile, break: spoil ? ["silence", "freeze", "loudness"] : [] }, idea,
     }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
   });
@@ -239,23 +241,31 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
       )}
 
       {otherProblems.length > 0 && json === null && (
-        <div className="rounded border border-bad/50 bg-bad/10 p-2 text-[12px] text-bad space-y-0.5">
+        <div className="rounded-2xl border border-bad/50 bg-bad/10 px-4 py-3 text-[12.5px] text-bad space-y-0.5">
           {otherProblems.map((p, k) => <div key={k}>{p}</div>)}
         </div>
       )}
-      <div className="flex items-center gap-3 flex-wrap">
-        <Button variant="primary" onClick={() => start.mutate()} disabled={start.isPending || !check.success || tooLong || !chosen}>
-          <Clapperboard size={14} /> Make the video
+      <div className="flex items-center gap-4 flex-wrap pt-1">
+        <Button size="lg" variant="primary" onClick={() => start.mutate()} disabled={start.isPending || !check.success || tooLong || !chosen}>
+          <Clapperboard size={17} /> Make the video
         </Button>
-        <span className={cn("text-[12px] tabular-nums", tooLong ? "text-bad" : "text-dim")}>
-          {words} words · about {fit} fit in {FORMAT_TIMING[fmt]?.duration ?? 30} s{tooLong ? ` · cut ${words - fit}` : ""}
-        </span>
+        <div className="min-w-[220px]">
+          <div className={cn("text-[12.5px] tabular-nums mb-1.5", tooLong ? "text-bad" : "text-muted")}>
+            {words} words · about {fit} fit in {FORMAT_TIMING[fmt]?.duration ?? 30} s{tooLong ? ` · cut ${words - fit}` : ""}
+          </div>
+          <div className="h-1.5 rounded-full bg-chip overflow-hidden">
+            <div className={cn("h-full rounded-full", tooLong ? "bg-bad" : "bg-brand")} style={{ width: `${Math.min(100, (words / Math.max(1, fit)) * 100)}%` }} />
+          </div>
+        </div>
+        <label className="flex items-center gap-2 text-[12.5px] text-muted cursor-pointer" title="The first edit gets silence, a frozen picture and the wrong loudness on purpose, to show the checks catching them">
+          <input type="checkbox" checked={spoil} onChange={(e) => setSpoil(e.target.checked)} /> Test the checks (spoil the first edit)
+        </label>
         <span className="ml-auto" />
         <Button size="sm" variant="ghost" onClick={() => setJson(JSON.stringify(idea, null, 2))}><Braces size={13} /> Edit as JSON</Button>
         <Button size="sm" variant="ghost" onClick={() => setIdea(clone(EXAMPLE_IDEA))}><RotateCcw size={13} /> Example idea</Button>
       </div>
       {start.error && <ErrorBox error={(start.error as ApiError).error ?? start.error} />}
-      {start.isSuccess && <div className="text-[12px] text-ok">Started. It is in Recent jobs below; the render is the long part.</div>}
+      {start.isSuccess && <div className="text-[13px] text-accent-soft">On it. The job is in Recent videos below; the render is the long part.</div>}
     </div>
   );
 }

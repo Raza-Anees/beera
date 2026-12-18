@@ -34,6 +34,14 @@ export const MIGRATIONS: string[] = [
     action TEXT NOT NULL, detail_json TEXT NOT NULL
   );
   `,
+  // 2: Phase 3, the approval queue and quality-check re-runs
+  `
+  ALTER TABLE jobs ADD COLUMN review_status TEXT NOT NULL DEFAULT 'none';
+  ALTER TABLE jobs ADD COLUMN review_notes TEXT NOT NULL DEFAULT '';
+  ALTER TABLE jobs ADD COLUMN reviewed_at TEXT;
+  ALTER TABLE jobs ADD COLUMN rework_json TEXT;
+  CREATE INDEX jobs_review ON jobs(review_status, game_slug);
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
