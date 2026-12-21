@@ -23,6 +23,7 @@ export type StageEnv = {
   game: (slug: string) => GameProfile | null;
   creative?: CreativeStore;                    // ideas and the model-call log (Phase 4)
   llm?: () => LlmProvider;                     // the language model chosen in Settings > Models
+  learnings?: (game: string) => string;        // games/<slug>/learnings.md, brought up to date (Phase 6)
 };
 
 const noEnv: StageEnv = {

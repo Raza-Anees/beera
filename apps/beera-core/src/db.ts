@@ -78,6 +78,20 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX llm_calls_at ON llm_calls(at);
   `,
+  // 4: Phase 6, the numbers of published videos (CSV imports now, platform APIs from Phase 5)
+  `
+  CREATE TABLE metrics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL REFERENCES jobs(id),
+    platform TEXT NOT NULL,
+    age TEXT NOT NULL,
+    at TEXT NOT NULL,
+    source TEXT NOT NULL,
+    totals_json TEXT NOT NULL,
+    retention_json TEXT,
+    UNIQUE (job_id, platform, age)
+  );
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
