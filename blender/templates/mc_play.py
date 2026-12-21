@@ -128,6 +128,11 @@ def iso_icon(name, coll, block, size, parent):
     return root
 
 
+def is_tool(item):
+    """Pickaxes, axes, shovels and swords: a hand holding one looks right in a thumbnail; a hand holding a block hides things."""
+    return bool(item) and any(w in item for w in ("pickaxe", "_axe", "shovel", "sword"))
+
+
 def show(ob, visible):
     ob.hide_render = not visible
     ob.hide_viewport = not visible
@@ -180,6 +185,9 @@ class Scene:
             raise Problem("; ".join(st.problems[:4]))
         self.ctx = ctx
         self.cam = ctx.cam
+        # set by hero.py for the thumbnail: "first" or "third"; then no crosshair or HUD, and no hand unless it holds a tool
+        self.hero_view = None
+        self.hero_player = True
         coll = ctx.coll
         self.seed = st.seed
         self.lava_frames = _register_blocks()
@@ -429,7 +437,7 @@ class Scene:
     def apply(self, t):
         st = self.story
         pl = st.player(t)
-        first = st.first_person(t)
+        first = st.first_person(t) if self.hero_view is None else self.hero_view == "first"
         under = st.underground(t)
 
         angle = st.sun_angle(t)
@@ -469,10 +477,11 @@ class Scene:
                 ob.rotation_euler = (0.0, 0.0, spin) if is_block else (math.pi / 2, 0.0, spin)
 
         # Steve in third person; in first person the camera is his eyes
-        show(self.steve.root, not first)
+        body = not first and (self.hero_view is None or self.hero_player)
+        show(self.steve.root, body)
         for part in self.steve.parts.values():
-            part.hide_render = first
-        if not first:
+            part.hide_render = not body
+        if body:
             self.steve.place(pl["pos"], math.pi - pl["yaw"])
             mc.walk_pose(self.steve, pl["bob"], stride=0.7 if pl["walking"] else 0.0)
             sw = st.swing(t)
@@ -493,6 +502,10 @@ class Scene:
         self.cam.data.clip_start = 0.01 if first else 0.1
         self.cam.location = pos
         mc.look_at(self.cam, look)
-        self._pose_hand(t, first)
-        self._pose_hud(t, first, lens)
+        if self.hero_view is None:
+            self._pose_hand(t, first)
+            self._pose_hud(t, first, lens)
+        else:
+            self._pose_hand(t, first and is_tool(st.holding(t)))
+            self._pose_hud(t, False, lens)
 

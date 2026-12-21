@@ -60,6 +60,12 @@ def _ang(a, b):
     return (b - a + math.pi) % (2 * math.pi) - math.pi
 
 
+def Vector3(x, y, z):
+    """A unit vector (no mathutils outside Blender)."""
+    n = math.sqrt(x * x + y * y + z * z) or 1.0
+    return (x / n, y / n, z / n)
+
+
 def look_angles(eye, target):
     """(yaw, pitch) from eye to target. yaw 0 = +Y, positive towards +X; pitch positive = up."""
     dx, dy, dz = target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]
@@ -944,16 +950,129 @@ class Story:
                     x, y = x + dx * k, y + dy * k
         return (x, y, z), look, lens
 
-    def hero(self, kind):
-        """(t, camera position, look-at point, lens) for the thumbnail (wide) or cover (tall)."""
+    # ---------------------------------------------------------- the thumbnail and cover
+    HERO_VARIANTS = 4
+
+    def hero(self, kind, k=0):
+        """The picture for the thumbnail (wide) or cover (tall), camera angle k of HERO_VARIANTS.
+
+        A dict: t, pos, look, lens, view ("first": the player's eyes, "third": a camera outside him),
+        subject (points that must be in the picture and not hidden), face (a face looks at the camera),
+        player (show the player's body),
+        lights (extra lights for this picture: position, colour, watts). The words go on the left of the
+        thumbnail and at the top of the cover, so the subject is framed on the right third or a little
+        below the middle. hero.py tries every angle and keeps the best one.
+        """
         t = float(self.tl["hero"]["t"])
-        if self.site_name == "house":
-            f = (self.site.hx + 2.5, self.site.hy + 2.5, 0.0)
-            pos = (f[0] - 7.5, f[1] - 8.5, 4.2)
-            look = (f[0] + (1.2 if kind == "wide" else 0.0), f[1], 2.0)
-            return t, pos, look, 26 if kind == "wide" else 24
+        mobs = [(who, m) for who in ("zombie", "creeper") if (m := self.mob(who, t)) is not None]
+        if self.site_name == "house" and not self.underground(t):
+            s = self.site
+            if mobs:
+                who, m = mobs[0]
+                mx, my, _ = m["loc"]
+                head = (mx, my, 1.7)
+                w = min(s.windows, key=lambda c: math.dist((c[0] + 0.5, c[1] + 0.5), (mx, my)))
+                win = (w[0] + 0.5, w[1] + 0.5, 1.5)
+                focus = tuple(0.75 * a + 0.25 * b for a, b in zip(head, win))
+                fx, fy = math.sin(m["yaw"]), math.cos(m["yaw"])           # the way it faces (yaw 0 = +y, towards +x)
+                front = (mx + 1.9 * fx + 1.2 * fy, my + 1.9 * fy - 1.2 * fx, 1.4)
+                out = Vector3(win[0] - head[0], win[1] - head[1], 0.0)
+                # back in the room, on the line from its head through the window: it is seen through the glass
+                inside = (min(s.hx + 3.9, max(s.hx + 1.1, win[0] + 2.8 * out[0])),
+                          min(s.hy + 3.9, max(s.hy + 1.1, win[1] + 2.8 * out[1])), 1.6)
+                # (camera, lens, aim, subject, shows its face, the player may be in the picture)
+                angles = [(front, 22, head, [head], True, True),                 # close, in front of it: its face
+                          (inside, 35, head, [head, win], True, False),          # from inside, through the glass: it looks in at you
+                          ((mx - 2.7, my + 1.5, 2.0), 30, focus, [head, win], False, True),  # over its shoulder, against the glow
+                          ((mx - 3.3, my - 3.1, 0.7), 22, focus, [head, win], False, True)]  # low and wide: the zombie looks big
+                # the torches inside light the room; in a thumbnail the window should glow with it
+                # and its light spills out of the window onto whatever stands outside
+                lights = [((s.hx + 2.5, s.hy + 2.5, 1.9), (1.0, 0.62, 0.3), 120.0),
+                          ((win[0] - 1.0 * out[0], win[1] - 1.0 * out[1], 2.1), (1.0, 0.72, 0.45), 260.0)]
+            else:
+                focus = (s.hx + 2.5, s.hy + 2.5, 1.6)
+                fx, fy = focus[0], focus[1]
+                angles = [((fx - 7.5, fy - 8.5, 4.2), 26, focus, [focus], False, True), ((fx + 7.0, fy - 7.0, 2.2), 26, focus, [focus], False, True),
+                          ((fx - 6.0, fy + 1.5, 1.0), 22, focus, [focus], False, True), ((fx + 1.5, fy - 9.0, 1.4), 30, focus, [focus], False, True)]
+                lights = []
+            # this angle, or if a block is in the way the next one that is clear
+            order = [angles[(k + i) % len(angles)] for i in range(len(angles))]
+            pos, lens, aim, subject, face, player = next((a for a in order if not self._hero_blocked(a[0], t)), order[0])
+            player = player and math.dist(pos, self.player(t)["pos"]) > 1.2   # never film from inside the player's body
+            return {"t": t, "pos": pos, "look": self._frame(pos, aim, lens, kind), "lens": lens,
+                    "view": "third", "subject": subject, "face": face, "player": player, "lights": lights}
+        if self.site_name == "mine" and self.underground(t):
+            return self._mine_hero(kind, k, t)
+        # everywhere else: the player's own eyes, which are always clear of blocks
         pos, look, lens = self.camera(t)
-        return t, pos, look, lens
+        d = [b - a for a, b in zip(pos, look)]
+        n = math.sqrt(sum(v * v for v in d)) or 1.0
+        d = [v / n for v in d]
+        focus = tuple(p + 2.2 * v for p, v in zip(pos, d))
+        if k % 3 == 1:
+            lens = lens * 0.8                                        # wider: more of the tunnel and the glow
+        elif k % 3 == 2:
+            back = tuple(p - 0.45 * v for p, v in zip(pos, d))       # half a step back, if there is room
+            if not self._hero_blocked(back, t):
+                pos = back
+            lens = lens * 1.15
+        return {"t": t, "pos": pos, "look": self._frame(pos, focus, lens, kind), "lens": lens,
+                "view": "first" if self.first_person(t) else "third", "subject": [focus], "player": not self.first_person(t),
+                "lights": []}
+
+    def _mine_hero(self, kind, k, t):
+        """Deep in the mine: the diamonds at the end of the tunnel, and the player who dug down to them.
+
+        The tunnel is one block wide, so the cameras stay in it: over the player's shoulder, low on the floor,
+        further back down the tunnel, and the player's own eyes. A lamp light stays inside the tunnel too
+        (a light inside the rock would light nothing), like turning the game's brightness up.
+        """
+        s = self.site
+        px, py, pz = self.player(t)["pos"]
+        gems = [(c[0] + 0.5, c[1] - 0.05 if c[0] == 0 else c[1] + 0.5, c[2] + 0.5) for c in s.diamonds]
+        gems = [(g[0] + (0.45 if g[0] < 0.5 else 0.0), g[1], g[2]) for g in gems]  # the side one shows its face to the tunnel
+        aim = tuple(sum(v) / len(gems) for v in zip(*gems))
+        x = 0.5
+        eye = self.camera(t)
+        # the player fills the tunnel, so a camera behind them hides the diamonds: the player's own eyes come first
+        high = (eye[0][0], eye[0][1] - 0.25, min(pz + 1.9, eye[0][2] + 0.15))
+        angles = [(eye[0], eye[2] * 0.8, aim, gems, False, False),                # the player's eyes: pickaxe, hand and diamonds
+                  (high, eye[2] * 0.7, aim, gems, False, False),                  # a little higher and wider: more of the ore
+                  ((x + 0.42, py - 1.2, pz + 1.9), 16, aim, gems, False, True),   # over the shoulder, from the tunnel roof
+                  ((x + 0.1, py - 3.2, pz + 1.6), 24, aim, gems, False, True)]    # further back: the long dig down
+        order = [angles[(k + i) % len(angles)] for i in range(len(angles))]
+        pos, lens, aim, subject, face, player = next((a for a in order if not self._hero_blocked(a[0], t)), order[-1])
+        player = player and math.dist(pos, (px, py, pz + EYE)) > 1.0
+        lamp = (x, (py + aim[1]) / 2, pz + 1.8)
+        return {"t": t, "pos": pos, "look": self._frame(pos, aim, lens, kind), "lens": lens,
+                "view": "third" if player else "first", "subject": subject, "face": False, "player": player,
+                "lights": [(lamp, (0.85, 0.95, 1.0), 45.0)], "fill": (x, pos[1] - 0.3, pz + 1.9),
+                "mark": tuple(sum(v) / 2 for v in zip(*gems[:2])),            # a thumbnail ring goes round the diamonds
+                "fill_w": 60.0, "max_ev": 0.6}                                  # pale rock walls close by: a little light goes far
+
+    def _hero_blocked(self, pos, t):
+        c = tuple(math.floor(v) for v in pos)
+        there, _ = self.blocks(t)
+        b = there.get(c) or self._solid_now.get(c)
+        return b is not None and b != "oak_leaves"
+
+    @staticmethod
+    def _frame(pos, focus, lens, kind):
+        """A look-at point that puts `focus` on the right third (wide) or a little below the middle (tall).
+
+        The camera's sensor is 36 mm across its longer side, so half the picture is atan(18 / lens) away.
+        """
+        dx, dy, dz = (f - p for f, p in zip(focus, pos))
+        yaw = math.atan2(dy, dx)
+        flat = math.hypot(dx, dy)
+        pitch = math.atan2(dz, flat)
+        if kind == "wide":
+            yaw += math.atan(18.0 / 3.0 / lens)                     # turn left: the focus moves right, a third of the way out
+        else:
+            pitch += math.atan(18.0 * 0.18 / lens)                  # tilt up: the focus sits below the middle, clear of the words
+        r = math.sqrt(dx * dx + dy * dy + dz * dz)
+        return (pos[0] + r * math.cos(pitch) * math.cos(yaw), pos[1] + r * math.cos(pitch) * math.sin(yaw),
+                pos[2] + r * math.sin(pitch))
 
     def events(self):
         """Sounds the game makes: each block placed, each hit while breaking, the break, the pick-up pop, steps."""

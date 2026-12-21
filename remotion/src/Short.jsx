@@ -145,7 +145,8 @@ export const Short = ({ timeline, files, safe, preview }) => {
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#0c1220" }}>
-      <AbsoluteFill style={{ transform: "scale(1.02)" }}>
+      {/* under the end card the camera pushes in slowly: the picture never stands still, even on a dark, quiet ending */}
+      <AbsoluteFill style={{ transform: `scale(${1.02 + 0.06 * interpolate(t, [endAt, durationInFrames / fps], [0, 1], clamp)})` }}>
         {preview ? (
           <Img src={staticFile(files.preview)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (

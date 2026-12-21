@@ -80,3 +80,56 @@ node scripts/video-job.mjs --idea scripts/ideas/one-day-house.json --format shor
 - the tool and item pictures
 
 They come from your own game jar into `assets/mc/`, which is git-ignored. Run it again after updating.
+
+## Thumbnails
+
+A thumbnail has one job: make someone stop scrolling. Beera builds it in three steps (`blender/stages/hero.py`, then `remotion/src/Poster.jsx`, then checks in the thumbnail stage).
+
+**1. Pick the moment and try four camera angles.** The moment is the idea's `thumb_beat` (for the house, the zombie at the window at night). `Story.hero(kind, k)` in `mc_play_logic.py` gives four angles for it:
+
+| Angle | House with a zombie | Why it works |
+| --- | --- | --- |
+| 0 | close, in front of the zombie | its face fills the frame |
+| 1 | from inside the house, through the glass | the zombie looks in at you: the whole story in one picture |
+| 2 | over the zombie's shoulder | its shape against the lit window |
+| 3 | low and wide | the zombie looks big next to the house |
+
+Deep in the mine the tunnel is one block wide, and the player's body hides the diamonds from behind, so the mine angles are: the player's own eyes (pickaxe, hand and diamonds), the same a little higher and wider, over the shoulder from the tunnel roof, and further back down the tunnel. Its light stays gentle and inside the tunnel, since the pale rock close by would blow out.
+
+If a block is in the way, the next clear angle is used. A camera inside the player's body hides the player.
+
+**2. Score every angle and keep the best.** Each angle is rendered small (480 px, 8 samples) and scored:
+- the subject is in the picture and clear of where the words go (counts most)
+- nothing hides it (glass counts as see-through)
+- a face looks at the camera (people click on faces)
+- the subject is big enough
+- contrast, colour, and brightness near 42%
+
+A picture darker than 30% gets a fill light up and to the left of the camera, like a photographer's key light, and up to 1.6 stops more exposure. At night the house's torches light the room, so a warm light inside the house and one spilling from the window make the window glow: honest, since the torches really are there. The best angle is then rendered full size, 1920×1080 for the thumbnail (it supersamples well) and 1080×1920 for the cover. The small tries are left next to it as `try_wide_0.jpg` and so on.
+
+**3. Design, words and grade.** `Poster.jsx` has five designs, so the channel page doesn't look the same all the way down:
+
+| Design | Looks like |
+| --- | --- |
+| `classic` | white words on the left, the last line in colour, a slight tilt, a dark side behind them |
+| `sticker` | each line on its own tilted card, top left |
+| `giant` | one huge last word that stops before the subject, the rest small above it |
+| `ring` | a ring around the subject (the zombie, the diamonds) and an arrow from the words to it |
+| `frame` | a coloured border, and the words on a dark strip along the bottom |
+
+Each comes in one of five colours: yellow, red, diamond blue, lime or orange. The thumbnail stage picks a design that none of the last few finished videos of the game used, and a colour that the last two didn't. The choice is repeatable for a job and is saved as `thumb_design.json`. The ring is used only when the picture knows where the subject is. To choose one yourself, set the job option `thumb_design`. Every design adds a little contrast and colour, and a soft vignette so the eye goes to the middle.
+
+**Checks.** The thumbnail stage measures the final `thumbnail.jpg` with ffmpeg's `signalstats` and writes `thumb_checks.json`:
+
+| Check | Limit | If it fails |
+| --- | --- | --- |
+| Size | at least 1280×720 | the stage fails (YouTube's rule) |
+| File size | at most 2 MB | the stage fails (YouTube's rule) |
+| Brightness | 22% to 80% | warning on the Approve screen |
+| Contrast (darkest to brightest tenth) | at least 45% | warning |
+| Colour | at least 12% | warning |
+| Subject in the picture and not hidden | 100% | warning |
+
+The smoke profile makes small pictures on purpose, so it skips the size check. The stage output also records each angle's score, light and exposure.
+
+For comparison, the first house thumbnail (one fixed angle, the player's hand and crosshair in it) measured 12% brightness, 18% contrast and 5% colour. All three would now warn. The new one measures 37%, 72% and 20%.

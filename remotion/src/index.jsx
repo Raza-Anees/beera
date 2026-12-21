@@ -15,7 +15,7 @@ const Root = () => (
       defaultProps={empty}
       calculateMetadata={({ props }) => (props.timeline
         ? { durationInFrames: props.timeline.frames, fps: props.timeline.fps } : {})} />
-    <Still id="Thumb" component={Poster} width={1280} height={720} defaultProps={{ ...empty, tall: false }} />
+    <Still id="Thumb" component={Poster} width={1920} height={1080} defaultProps={{ ...empty, tall: false }} />
     <Still id="Cover" component={Poster} width={1080} height={1920} defaultProps={{ ...empty, tall: true }} />
   </>
 );

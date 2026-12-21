@@ -121,4 +121,20 @@ assert lava[0]["kind"] == "break" and lava[1]["kind"] == "place" and lava[1]["bl
 assert lava[1]["t0"] - lava[0]["t1"] < 1.5                                   # closed before lava flows a block
 assert mine.underground(25.0) and not mine.underground(1.0)
 assert "diamond" in mine.hotbar(29.9)[0]
+
+# the thumbnail pictures: every angle films from open air, has a subject, and never films from inside the player
+
+for st in (house, mine):
+    for kind in ("wide", "tall"):
+        for k in range(Story.HERO_VARIANTS):
+            h = st.hero(kind, k)
+            assert not st._hero_blocked(h["pos"], h["t"]), (st.site_name, kind, k, h["pos"])
+            assert h["subject"] and h["lens"] > 10 and h["view"] in ("first", "third")
+            if h["player"]:
+                assert math.dist(h["pos"], st.player(h["t"])["pos"]) > 1.2
+            assert all(len(p) == 3 and w > 0 for p, _, w in h["lights"])
+h = house.hero("wide", 0)
+assert h["face"] and house.mob("zombie", h["t"]) is not None                 # the house thumbnail shows the zombie's face
+inside = house.hero("wide", 1)
+assert house.site.inside(inside["pos"]) and not inside["player"]          # and a view from inside, through the window
 print("all mc_play logic checks passed")
