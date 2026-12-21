@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Clapperboard, Plus, Trash2, Braces, RotateCcw } from "lucide-react";
 import {
-  ACTIONS, CAMERAS, CAMERA_LABEL, EXAMPLE_IDEA, FORMAT_TIMING, Idea, LOOKS, MOODS, SFX, SUBJECTS, TIMES, WEATHER,
+  ACTIONS, WORLD_CAMERAS, CAMERA_LABEL, EXAMPLE_IDEA, FORMAT_TIMING, Idea, LOOKS, MOODS, SFX, SUBJECTS, TIMES, WEATHER,
   maxWords, minWords, wordCount, type IdeaInput, type Job,
 } from "@beera/shared";
 import { api, ApiError, queryClient } from "../lib/api";
@@ -31,7 +31,7 @@ function ShotRow({ shot, first, onChange, onRemove }: { shot: Shot; first: boole
   return (
     <div className="grid grid-cols-[1.3fr_1fr_1fr_1fr_0.9fr_auto_1.1fr_auto] gap-2 items-end">
       <Field label={first ? "Camera" : "Then camera"}>
-        <Select value={shot.camera ?? "orbit"} onChange={(e) => set("camera", e.target.value)}><Opts values={CAMERAS} label={CAMERA_LABEL} /></Select>
+        <Select value={shot.camera ?? "orbit"} onChange={(e) => set("camera", e.target.value)}><Opts values={WORLD_CAMERAS} label={CAMERA_LABEL} /></Select>
       </Field>
       <Field label="Who">
         <Select value={shot.subject ?? "steve"} onChange={(e) => set("subject", e.target.value)}><Opts values={SUBJECTS} /></Select>

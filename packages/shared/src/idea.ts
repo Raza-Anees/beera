@@ -1,7 +1,9 @@
 // A video idea typed in by hand (Phase 2; Claude writes these from Phase 4) and the shot list made from it.
 import { z } from "zod";
 
-export const CAMERAS = ["wide", "orbit", "push_in", "pull_out", "track", "low", "close", "over_shoulder", "top"] as const;
+export const CAMERAS = ["wide", "orbit", "push_in", "pull_out", "track", "low", "close", "over_shoulder", "top", "first_person"] as const;
+// mc_world has no player view; first_person is mc_play's (the hand, the crosshair, the hotbar)
+export const WORLD_CAMERAS = CAMERAS.filter((c) => c !== "first_person");
 export const SUBJECTS = ["steve", "zombie", "creeper", "none"] as const;
 export const ACTIONS = ["idle", "walk", "run", "hop", "wave", "look"] as const;
 export const TIMES = ["dawn", "day", "sunset", "night"] as const;
@@ -10,11 +12,25 @@ export const MOODS = ["warm", "tense"] as const;
 export const LOOKS = ["none", "vivid", "warm", "cool", "night"] as const;
 export const SFX = ["place", "thud", "step", "hop", "leaf", "plop", "bubble", "grow", "glass", "flame", "tick", "tock",
   "count", "blink", "whoosh", "rain", "sizzle", "riser", "splash", "groan", "sting", "safe", "sunrise", "chime"] as const;
-export const TEMPLATES = ["mc_world"] as const;
+export const TEMPLATES = ["mc_world", "mc_play"] as const;
+// mc_play: what the player does, in the order the game allows (blender/templates/mc_play_logic.py)
+export const SITES = ["house", "mine"] as const;
+export const SITE_PARTS = {
+  house: ["tree", "table", "foundation", "walls", "windows", "roof", "torches", "door"],
+  mine: ["entrance", "stairs", "coal", "torch", "iron", "deep", "lava", "diamonds"],
+} as const;
+export const PARTS = [...SITE_PARTS.house, ...SITE_PARTS.mine] as const;
+export const PART_LABEL: Record<(typeof PARTS)[number], string> = {
+  tree: "Chop a tree", table: "Put down a crafting table", foundation: "Lay the foundation", walls: "Build the walls",
+  windows: "Put in the windows", roof: "Build the roof (from inside)", torches: "Place torches", door: "Put in the door",
+  entrance: "Dig into the hill", stairs: "Dig a staircase down", coal: "Mine coal", torch: "Light the stairs",
+  iron: "Mine iron", deep: "Cut: deep down, with an iron pickaxe", lava: "Find lava, wall it off", diamonds: "Mine diamonds",
+};
 
 export const CAMERA_LABEL: Record<(typeof CAMERAS)[number], string> = {
   wide: "Wide, high", orbit: "Circle around", push_in: "Push in", pull_out: "Pull out", track: "Track alongside",
   low: "Low angle", close: "Close-up", over_shoulder: "Over the shoulder", top: "From above",
+  first_person: "First person (playing)",
 };
 
 const line = (max: number) => z.string().trim().min(1).max(max);
@@ -27,6 +43,7 @@ export const Shot = z.object({
   lapse: z.boolean().default(false),          // a whole day goes past during this shot
   weather: z.enum(WEATHER).default("clear"),
   at: z.string().trim().max(30).optional(),   // a second shot in a beat starts on this word
+  part: z.enum(PARTS).optional(),             // mc_play: what the player does in this shot
 });
 export type Shot = z.infer<typeof Shot>;
 
@@ -42,6 +59,7 @@ export type Beat = z.infer<typeof Beat>;
 
 export const Idea = z.object({
   template: z.enum(TEMPLATES).default("mc_world"),
+  site: z.enum(SITES).default("house"),       // mc_play only: where the playing happens
   title: z.array(line(18)).min(1).max(3),
   subtitle: z.string().trim().max(44).default(""),
   voice: z.string().trim().min(2).default("am_liam"),
@@ -57,6 +75,26 @@ export const Idea = z.object({
   seed: z.number().int().min(0).max(1_000_000).default(1),
 }).superRefine((idea, ctx) => {
   if (idea.thumb_beat >= idea.beats.length) ctx.addIssue({ code: "custom", path: ["thumb_beat"], message: "no beat with that number" });
+  const order: readonly string[] = SITE_PARTS[idea.site];
+  let last = -1;
+  idea.beats.forEach((b, i) => b.shots.forEach((s, k) => {
+    const at = ["beats", i, "shots", k];
+    if (idea.template === "mc_world") {
+      if (s.camera === "first_person") ctx.addIssue({ code: "custom", path: [...at, "camera"], message: "first person needs the mc_play template" });
+      if (s.part) ctx.addIssue({ code: "custom", path: [...at, "part"], message: "parts need the mc_play template" });
+      return;
+    }
+    if (s.part) {
+      const n = order.indexOf(s.part);
+      if (n < 0) ctx.addIssue({ code: "custom", path: [...at, "part"], message: `"${s.part}" is not part of the ${idea.site} site (${order.join(", ")})` });
+      else if (n <= last) ctx.addIssue({ code: "custom", path: [...at, "part"], message: `"${s.part}" comes too late: the order is ${order.join(", ")}, each once` });
+      else last = n;
+    }
+    if (s.subject === "zombie" || s.subject === "creeper") {
+      if (idea.site === "mine") ctx.addIssue({ code: "custom", path: [...at, "subject"], message: "the mine has no room for mobs yet" });
+      else if (s.time === "day" || s.time === "dawn") ctx.addIssue({ code: "custom", path: [...at, "time"], message: `a ${s.subject} comes out at sunset or night (zombies burn in daylight)` });
+    }
+  }));
   idea.beats.forEach((b, i) => {
     b.shots.forEach((s, k) => {
       if (k > 0 && !s.at) ctx.addIssue({ code: "custom", path: ["beats", i, "shots", k, "at"], message: "a second shot needs the word it starts on" });

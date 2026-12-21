@@ -134,3 +134,11 @@ describe.skipIf(!python)("mc_world motion logic (Python)", () => {
     expect(out).toContain("all mc_world logic checks passed");
   });
 });
+
+describe.skipIf(!python)("mc_play game rules (Python)", () => {
+  it("keeps the game's rules on both sites", () => {
+    const test = path.resolve(import.meta.dirname, "../../../blender/templates/test_mc_play_logic.py");
+    const out = execFileSync(python, [test], { encoding: "utf8", timeout: 120_000 });
+    expect(out).toContain("all mc_play logic checks passed");
+  }, 130_000);
+});

@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import {
-  ACTIONS, CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
+  ACTIONS, CAMERAS, WORLD_CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
   BEAT_LIMIT, maxWords, minWords, wordCount, type FormatName, type GameProfile, type IdeaRecord,
 } from "@beera/shared";
 import type { Db } from "./db.ts";
@@ -357,7 +357,7 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   const notes = store.recentVideos(game.slug).filter((v) => v.review_notes).map((v) => `${v.title}: ${v.review_notes}`);
   const messages = fill(prompt, {
     game_name: game.name, bible: bibleText(game), idea: rec.draft, format, length_rule: lengthRule,
-    cameras: CAMERAS.join(", "), subjects: SUBJECTS.join(", "), actions: ACTIONS.join(", "), times: TIMES.join(", "),
+    cameras: WORLD_CAMERAS.join(", "), subjects: SUBJECTS.join(", "), actions: ACTIONS.join(", "), times: TIMES.join(", "),
     weather: WEATHER.join(", "), moods: MOODS.join(", "), looks: LOOKS.join(", "), sfx: SFX.join(", "),
     notes: lines(notes, "none"), errors: "",
   });

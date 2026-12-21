@@ -1,0 +1,970 @@
+"""mc_play: Minecraft as it is played. Plain Python, no Blender, so it is tested (test_mc_play_logic.py).
+
+Seen in first person (the hand, the crosshair, the hotbar) or from a third-person camera. The player does
+real things with the game's own rules, in the order the shot list asks:
+
+  house site   chop a tree, put down a crafting table, then build a small house block by block:
+               foundation, walls, windows, roof (from inside), door, torches. A night inside.
+  mine site    dig a staircase into a hill, light it with torches, mine coal and iron, wall off lava with
+               cobblestone, and mine diamonds with an iron pickaxe, deep down in the deepslate.
+
+Rules kept, so the footage is honest (BUILD_SPEC: never show what the game does not have):
+  - reach: every block placed or broken is at most 4.5 blocks from the player's eyes
+  - a block is placed against a block that is there (or the ground); never in the air, never inside the player
+  - breaking takes time, the crack runs through its 10 stages, and the block drops what the game drops
+    (stone gives cobblestone, coal ore gives coal, iron ore gives raw iron, diamond ore gives a diamond)
+  - the right tool: stone and ores need a pickaxe, iron needs a stone pickaxe or better, diamond an iron one
+  - zombies do not break a wooden door (normal difficulty) and do not come through glass
+  - nothing floats up into place, nothing pops: blocks appear at once, as in the game
+Jump cuts between shots are editing (the hotbar may have new blocks after one), not a game feature.
+"""
+import math
+
+from story import clamp, rnd, smooth
+
+STEP = 1.0 / 30.0
+EYE = 1.62                     # eye height above the feet
+REACH = 4.5                    # survival block reach
+WALK = 4.3                     # walking speed, blocks per second
+SPRINT = 5.6                   # sprinting, for longer walks
+CLEAR = 2.2                    # third-person cameras keep this far from a character they are not filming
+
+# seconds to break, by block and tool (Minecraft's break times; the shot may run them faster, as a cut would)
+BREAK = {
+    ("oak_log", "hand"): 3.0, ("oak_log", "wooden_axe"): 1.5,
+    ("stone", "stone_pickaxe"): 0.6, ("stone", "iron_pickaxe"): 0.4,
+    ("coal_ore", "stone_pickaxe"): 1.15, ("coal_ore", "iron_pickaxe"): 0.75,
+    ("iron_ore", "stone_pickaxe"): 1.15, ("iron_ore", "iron_pickaxe"): 0.75,
+    ("deepslate", "iron_pickaxe"): 0.75, ("deepslate_diamond_ore", "iron_pickaxe"): 1.15,
+    ("dirt", "hand"): 0.75, ("grass", "hand"): 0.9,
+}
+# what a block drops when broken
+DROP = {"stone": "cobblestone", "coal_ore": "coal", "iron_ore": "raw_iron", "deepslate": "cobbled_deepslate",
+        "deepslate_diamond_ore": "diamond", "oak_log": "oak_log", "grass": "dirt", "dirt": "dirt"}
+# items that are blocks (shown as small cubes when dropped, in the hand and on the hotbar)
+BLOCK_ITEMS = {"oak_log", "oak_planks", "cobblestone", "glass", "crafting_table", "cobbled_deepslate", "dirt", "stone"}
+
+HOUSE_PARTS = ("tree", "table", "foundation", "walls", "windows", "roof", "door", "torches")
+MINE_PARTS = ("entrance", "stairs", "coal", "torch", "iron", "deep", "lava", "diamonds")
+
+
+def _shot_at(shots, t):
+    for s in shots:
+        if s["start"] <= t < s["end"]:
+            return s
+    return shots[-1] if t >= shots[-1]["start"] else shots[0]
+
+
+def _ang(a, b):
+    """Shortest turn from angle a to angle b."""
+    return (b - a + math.pi) % (2 * math.pi) - math.pi
+
+
+def look_angles(eye, target):
+    """(yaw, pitch) from eye to target. yaw 0 = +Y, positive towards +X; pitch positive = up."""
+    dx, dy, dz = target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]
+    return math.atan2(dx, dy), math.atan2(dz, math.hypot(dx, dy))
+
+
+def direction(yaw, pitch):
+    c = math.cos(pitch)
+    return (math.sin(yaw) * c, math.cos(yaw) * c, math.sin(pitch))
+
+
+def centre(cell):
+    return (cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5)
+
+
+NEIGHBOURS = ((0, 0, -1), (0, 0, 1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0))
+
+
+# ------------------------------------------------------------------ the sites
+class House:
+    """A meadow with a tree and a 5x5 house plot in front of the player."""
+    hx, hy = -2, 5                               # the house's south-west corner block
+    door = (0, 5)                                # x, y of the door (front wall, middle)
+    tree = (4, 1)                                # the tree the player chops
+    table = (2, 1, 0)
+
+    def __init__(self, seed):
+        self.seed = seed
+        hx, hy = self.hx, self.hy
+        ring = [(x, y) for x in range(hx, hx + 5) for y in range(hy, hy + 5) if x in (hx, hx + 4) or y in (hy, hy + 4)]
+        ring.sort(key=lambda p: (math.atan2(p[0] - (hx + 2), p[1] - (hy + 2)) + 2 * math.pi) % (2 * math.pi))
+        corners = {(hx, hy), (hx + 4, hy), (hx, hy + 4), (hx + 4, hy + 4)}
+        self.windows = [(hx, hy + 2, 1), (hx + 4, hy + 2, 1), (hx + 2, hy + 4, 1)]
+        door = self.door
+        plan = {}
+        plan["foundation"] = [(x, y, 0, "cobblestone") for x, y in ring if (x, y) != door]
+        walls = []
+        for z in (1, 2):
+            for x, y in ring:
+                if (x, y) == door and z == 1:
+                    continue
+                if (x, y, z) in self.windows:
+                    continue
+                walls.append((x, y, z, "oak_log" if (x, y) in corners else "oak_planks"))
+        plan["walls"] = walls
+        plan["windows"] = [(x, y, z, "glass") for x, y, z in self.windows]
+        roof = [(x, y, 3) for x in range(hx, hx + 5) for y in range(hy, hy + 5)]
+        # edge first (it rests on the walls), then inwards: every block has a neighbour when it is placed
+        roof.sort(key=lambda c: (-max(abs(c[0] - (hx + 2)), abs(c[1] - (hy + 2))), math.atan2(c[0] - hx - 2, c[1] - hy - 2)))
+        plan["roof"] = [(x, y, z, "oak_planks") for x, y, z in roof]
+        plan["door"] = [(door[0], door[1], 0, "oak_door")]
+        plan["torches"] = [(hx + 1, hy + 3, 0, "torch"), (door[0] - 1, door[1] - 1, 0, "torch")]
+        plan["table"] = [(*self.table, "crafting_table")]
+        self.plan = plan
+        tx, ty = self.tree
+        self.logs = [(tx, ty, z) for z in range(0, 5)]
+        self.chop = self.logs[:4]                 # the top log stays up in the leaves, as it does in the game
+
+    def solid(self):
+        """Blocks of the world that never change (ground, the tree's leaves). Placed and broken ones are not here."""
+        cells = {}
+        for x in range(-28, 29):
+            for y in range(-22, 34):
+                cells[(x, y, -1)] = "grass"
+                cells[(x, y, -2)] = "dirt"
+        tx, ty = self.tree
+        for dx in range(-2, 3):
+            for dy in range(-2, 3):
+                for z in (3, 4):
+                    if (dx, dy) != (0, 0) and not (abs(dx) == 2 and abs(dy) == 2 and rnd(self.seed + dx * 7 + dy + z) < 0.6):
+                        cells[(tx + dx, ty + dy, z)] = "oak_leaves"
+        for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+            cells[(tx + dx, ty + dy, 5)] = "oak_leaves"
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            cells[(tx + dx, ty + dy, 6)] = "oak_leaves"
+        cells[(tx, ty, 6)] = "oak_leaves"
+        return cells
+
+    def breakable(self):
+        return {c: "oak_log" for c in self.logs}
+
+    def inside(self, p):
+        return self.hx + 0.6 < p[0] < self.hx + 4.4 and self.hy + 0.6 < p[1] < self.hy + 4.4
+
+
+class Mine:
+    """A hill with a staircase into it, and a deepslate tunnel far below (reached by a cut)."""
+    DEEP = -54                                   # z of the deep tunnel's floor
+
+    def __init__(self, seed):
+        self.seed = seed
+        # the staircase: step k has its floor at z = -k, in the column y = 3 + k
+        self.steps = 6
+        stair = []
+        for k in range(self.steps):
+            y, z = 3 + k, -k
+            stair.append([(0, y, z + 2), (0, y, z + 1), (0, y, z)])      # head room first, then down to the floor
+        self.stair = stair
+        # the deep tunnel: along +Y at x = 0, floor at DEEP, two blocks tall
+        d = self.DEEP
+        self.deep = [[(0, 60 + k, d + 1), (0, 60 + k, d)] for k in range(5)]
+        # ores in the tunnel walls, next to where the player is when the shot list gets to them
+        self.ore = {(1, 6, -2): "coal_ore", (1, 6, -1): "coal_ore", (-1, 8, -4): "iron_ore", (-1, 8, -5): "iron_ore"}
+        # the tunnel behind the player when the cut lands deep down (already dug, off screen)
+        self.dug = [(0, y, z) for y in (57, 58, 59) for z in (d, d + 1)]
+        self.lava_hole = (1, 62, d)              # break this and lava is behind it; then cobblestone goes back in
+        self.lava = [(2, 61, d), (2, 62, d), (2, 63, d), (3, 62, d), (3, 61, d), (2, 62, d - 1), (3, 63, d)]
+        self.diamonds = [(0, 65, d), (0, 65, d + 1), (-1, 64, d)]
+        # wall torches: (the air cell it hangs in, which way it faces: away from the wall it is on)
+        self.torches = [((0, 7, -3), (1, 0, 0)), ((0, 58, d + 1), (1, 0, 0))]
+
+    def tunnel(self):
+        return [c for step in self.stair for c in step] + [c for seg in self.deep for c in seg]
+
+    def ground_top(self, x, y):
+        """The hill: flat in front (y < 3), rising behind."""
+        if y < 3:
+            return 0
+        return min(8, 3 + int((y - 3) * 0.6 + 1.5 * rnd(self.seed + x * 31 + y * 7)) // 2 + 1)
+
+    def solid(self):
+        cells = {}
+        holes = set(self.tunnel()) | {self.lava_hole} | set(self.diamonds) | set(self.ore) | set(self.dug)
+        for x in range(-16, 17):
+            for y in range(-12, 24):
+                top = self.ground_top(x, y)
+                for z in range(-12, top):
+                    if (x, y, z) in holes:
+                        continue
+                    cells[(x, y, z)] = "grass" if z == top - 1 else ("dirt" if z >= top - 3 else "stone")
+        for x in range(-4, 5):
+            for y in range(56, 72):
+                for z in range(self.DEEP - 3, self.DEEP + 5):
+                    if (x, y, z) in holes:
+                        continue
+                    cells[(x, y, z)] = "deepslate"
+        for c in self.lava:
+            cells[c] = "lava"
+        for k, c in enumerate(list(cells)):
+            if cells[c] == "stone" and rnd(self.seed * 3 + k) < 0.025:
+                cells[c] = "coal_ore"
+        return cells
+
+    def breakable(self):
+        out = {}
+        for c in self.tunnel():
+            out[c] = "deepslate" if c[2] < -20 else ("grass" if c[2] == self.ground_top(c[0], c[1]) - 1 else
+                                                      "dirt" if c[2] >= self.ground_top(c[0], c[1]) - 3 else "stone")
+        out.update(self.ore)
+        out[self.lava_hole] = "deepslate"
+        for c in self.diamonds:
+            out[c] = "deepslate_diamond_ore"
+        return out
+
+
+# ------------------------------------------------------------------ the story
+class Story:
+    def __init__(self, timeline):
+        self.tl = timeline
+        self.shots = timeline["shots"]
+        self.duration = float(timeline["durationSeconds"])
+        self.seed = int(timeline.get("seed", 1))
+        self.site_name = timeline.get("site", "house")
+        self.site = House(self.seed) if self.site_name == "house" else Mine(self.seed)
+        # the sun, as in mc_world (it only needs each shot's time of day)
+        import mc_world_logic
+        self._sky = mc_world_logic.Story(dict(timeline, shots=[dict(s, subject="steve", action="idle") for s in self.shots]))
+        self.ops = []            # {"kind", "cell", "block", "t0", "t1", "tool"}
+        self.keys = []           # (t, x, y, z, yaw, pitch)
+        self.held = []           # (t, item)
+        self.hotbar_keys = []    # (t, [9 items or None])
+        self.mobs = {}           # who -> [(t, x, y, yaw, walking)]
+        self.problems = []       # rules a shot list could not keep (the tests fail on any)
+        self._plan()
+
+    # ---------------------------------------------------------- sun and sky
+    def sun_angle(self, t):
+        return self._sky.sun_angle(t)
+
+    def in_lapse(self, t):
+        return self._sky.in_lapse(t)
+
+    def gloom(self, t):
+        return self._sky.gloom(t)
+
+    # ---------------------------------------------------------- planning
+    def _plan(self):
+        site = self.site
+        self.present = dict(site.breakable())      # blocks there at the start that can be broken
+        self.placed = {}                           # cell -> block placed by the player
+        if self.site_name == "house":
+            pos, yaw, pitch = (0.5, -1.5, 0.0), 0.0, -0.05
+            bar = [None] * 9
+        else:
+            pos, yaw, pitch = (0.5, -2.5, 0.0), 0.0, 0.02
+            bar = ["stone_pickaxe", "torch", "cobblestone", None, None, None, None, None, None]
+        self.keys.append((0.0, *pos, yaw, pitch))
+        self.hotbar_keys.append((0.0, list(bar)))
+        self.held.append((0.0, next((i for i in bar if i), "hand")))
+        self.cur = {"pos": pos, "yaw": yaw, "pitch": pitch, "bar": bar}
+        done = set()
+        for s in self.shots:
+            part = s.get("part")
+            if s["subject"] in ("zombie", "creeper"):
+                self._mob_shot(s)
+            if part and part not in done:
+                done.add(part)
+                getattr(self, "_part_" + part)(s)
+                over = self.keys[-1][0] - s["end"]
+                if over > 0.05:
+                    self.problems.append(f"{part} needs {over:.1f} s more than its shot has: give that beat more words")
+            else:
+                self._idle(s)
+        self._keys_t = [k[0] for k in self.keys]
+
+    def _set_bar(self, t, bar):
+        self.cur["bar"] = list(bar)
+        self.hotbar_keys.append((t, list(bar)))
+
+    def _hold(self, t, item):
+        if not self.held or self.held[-1][1] != item:
+            self.held.append((t, item))
+        if item in self.cur["bar"]:
+            pass
+        elif item != "hand":
+            bar = list(self.cur["bar"])
+            free = bar.index(None) if None in bar else 8
+            bar[free] = item
+            self._set_bar(t, bar)
+
+    def _key(self, t, pos=None, yaw=None, pitch=None, jump=False):
+        c = self.cur
+        t = max(t, self.keys[-1][0] + 1e-3) if self.keys else t
+        if jump:                                                  # a cut: no frame shows the player in between
+            self.keys.append((t - 2e-4, *c["pos"], c["yaw"], c["pitch"]))
+        if pos is not None:
+            c["pos"] = pos
+        if yaw is not None:
+            c["yaw"] = c["yaw"] + _ang(c["yaw"], yaw)
+        if pitch is not None:
+            c["pitch"] = pitch
+        self.keys.append((t, *c["pos"], c["yaw"], c["pitch"]))
+
+    def _eye(self, pos=None):
+        p = pos or self.cur["pos"]
+        return (p[0], p[1], p[2] + EYE)
+
+    def _blocked(self):
+        b = set(self._solid_now) | set(self.placed) | set(self.present)
+        return {c for c in b if self.placed.get(c) != "torch"}
+
+    def _clear_path(self, a, b, blocked):
+        n = max(2, int(math.dist(a[:2], b[:2]) / 0.15))
+        z = int(math.floor(a[2] + 0.01))
+        for k in range(n + 1):
+            x = a[0] + (b[0] - a[0]) * k / n
+            y = a[1] + (b[1] - a[1]) * k / n
+            for ox in (-0.3, 0.3):
+                for oy in (-0.3, 0.3):
+                    cx, cy = math.floor(x + ox), math.floor(y + oy)
+                    if (cx, cy, z) in blocked or (cx, cy, z + 1) in blocked:
+                        return False
+        return True
+
+    def _route(self, a, b):
+        """Waypoints from a to b that do not go through a block (house site: around the house, or in by the door)."""
+        if self.site_name != "house":
+            return [b]
+        blocked = self._blocked()
+        if self._clear_path(a, b, blocked):
+            return [b]
+        s = self.site
+        pts = [(s.hx - 1.6, s.hy - 1.6, 0.0), (s.hx + 6.6, s.hy - 1.6, 0.0), (s.hx - 1.6, s.hy + 6.6, 0.0),
+               (s.hx + 6.6, s.hy + 6.6, 0.0), (s.door[0] + 0.5, s.door[1] - 1.4, 0.0), (s.door[0] + 0.5, s.door[1] + 1.5, 0.0),
+               (s.hx + 2.5, s.hy + 2.5, 0.0)]
+        # shortest way over the waypoints (Dijkstra; a handful of points)
+        nodes = [a] + pts + [b]
+        n = len(nodes)
+        dist, prev, done = [math.inf] * n, [None] * n, [False] * n
+        dist[0] = 0.0
+        for _ in range(n):
+            i = min((k for k in range(n) if not done[k]), key=lambda k: dist[k])
+            if dist[i] == math.inf:
+                break
+            done[i] = True
+            for j in range(n):
+                if not done[j] and self._clear_path(nodes[i], nodes[j], blocked):
+                    d = dist[i] + math.dist(nodes[i][:2], nodes[j][:2])
+                    if d < dist[j]:
+                        dist[j], prev[j] = d, i
+        if dist[-1] == math.inf:
+            self.problems.append(f"walk {a} -> {b}: no way round")
+            return [b]
+        way, k = [], n - 1
+        while k:
+            way.append(nodes[k])
+            k = prev[k]
+        return way[::-1]
+
+    def _walk_to(self, t, dest, speed=WALK):
+        """Walk there, round anything in the way, turning towards where it goes. Returns the time it gets there."""
+        for p in self._route(self.cur["pos"], dest):
+            t = self._walk_leg(t, p, speed)
+        return t
+
+    def _walk_leg(self, t, dest, speed):
+        p = self.cur["pos"]
+        if speed == WALK and math.dist(p[:2], dest[:2]) > 4.0:
+            speed = SPRINT
+        d = math.dist(p[:2], dest[:2]) + abs(p[2] - dest[2])
+        if d < 0.05:
+            return t
+        yaw, _ = look_angles(p, dest)
+        turn = 0.18 if abs(_ang(self.cur["yaw"], yaw)) > 0.3 else 0.06     # no turn needed: just go
+        self._key(t + turn, yaw=yaw, pitch=-0.1 if self.site_name == "house" else -0.25)
+        t_end = t + turn + d / speed
+        self._key(t_end, pos=dest)
+        return t_end
+
+    def _check_reach(self, cell, kind):
+        e = self._eye()
+        c = centre(cell)
+        if math.dist(e, c) > REACH + 1e-6:
+            self.problems.append(f"{kind} {cell}: {math.dist(e, c):.2f} blocks away, the reach is {REACH}")
+        p = self.cur["pos"]
+        if kind == "place" and math.floor(p[0]) == cell[0] and math.floor(p[1]) == cell[1] and cell[2] in (math.floor(p[2]), math.floor(p[2]) + 1):
+            self.problems.append(f"place {cell}: that is where the player stands")
+
+    def _support(self, cell, block):
+        """The face the new block is placed against: a neighbour that is there."""
+        solid = self._solid_now
+        order = NEIGHBOURS if block not in ("torch", "oak_door") else ((0, 0, -1),)
+        for d in order:
+            n = (cell[0] + d[0], cell[1] + d[1], cell[2] + d[2])
+            if n in solid or n in self.placed or n in self.present or n[2] < 0 and self.site_name == "house":
+                return n
+        self.problems.append(f"place {block} at {cell}: nothing to place it against")
+        return (cell[0], cell[1], cell[2] - 1)
+
+    @property
+    def _solid_now(self):
+        if not hasattr(self, "_solid_cache"):
+            self._solid_cache = self.site.solid()
+        return self._solid_cache
+
+    def _place(self, t, cell, block, dt):
+        """Look at the face, place, return the time after."""
+        self._check_reach(cell, "place")
+        sup = self._support(cell, block)
+        face = tuple((centre(cell)[i] + centre(sup)[i]) / 2 for i in range(3))
+        yaw, pitch = look_angles(self._eye(), face)
+        aim = min(0.12, dt * 0.45)
+        self._key(t + aim, yaw=yaw, pitch=pitch)
+        self._hold(t, block if block != "oak_door" else "oak_door")
+        t_place = t + aim + 0.02
+        self.ops.append({"kind": "place", "cell": cell, "block": block, "t0": t_place, "t1": t_place, "tool": block})
+        self.placed[cell] = block
+        return t + dt
+
+    def _break(self, t, cell, tool, speed=1.0):
+        block = self.present.get(cell) or self.placed.get(cell)
+        if block is None:
+            self.problems.append(f"break {cell}: no block there")
+            return t
+        self._check_reach(cell, "break")
+        need = {"stone": "pickaxe", "coal_ore": "pickaxe", "iron_ore": "stone", "deepslate": "pickaxe",
+                "deepslate_diamond_ore": "iron"}.get(block)
+        if need == "pickaxe" and "pickaxe" not in tool or need == "stone" and tool not in ("stone_pickaxe", "iron_pickaxe") \
+                or need == "iron" and tool != "iron_pickaxe":
+            self.problems.append(f"break {block} with {tool}: it would drop nothing")
+        yaw, pitch = look_angles(self._eye(), centre(cell))
+        self._key(t + 0.09, yaw=yaw, pitch=pitch)
+        self._hold(t, tool)
+        real = BREAK.get((block, tool), 0.8)
+        dur = max(0.25, real * speed)            # never faster than ~8 frames: the crack is always seen
+        t0 = t + 0.1
+        self.ops.append({"kind": "break", "cell": cell, "block": block, "t0": t0, "t1": t0 + dur, "tool": tool,
+                         "drop": DROP.get(block, block)})
+        self.present.pop(cell, None)
+        self.placed.pop(cell, None)
+        self._key(t0 + dur, yaw=yaw, pitch=pitch)
+        return t0 + dur + 0.04
+
+    def _pickup(self, t, item):
+        """The drop flies to the player half a second after the break and lands in the hotbar."""
+        bar = list(self.cur["bar"])
+        if item not in bar:
+            free = bar.index(None) if None in bar else 8
+            bar[free] = item
+            self._set_bar(t + 0.6, bar)
+
+    def _fit(self, now, end, real, overhead=0.14):
+        """How fast the breaking goes so it fits before end: 1 = the game's own speed (a cut would do the same)."""
+        avail = end - now - 0.15 - overhead * len(real)
+        return clamp(avail / max(0.01, sum(real)), 0.05, 1.0)
+
+    def _idle(self, s):
+        """No new work: look around a little (a player never stands perfectly still)."""
+        t0, t1 = s["start"], s["end"]
+        c = self.cur
+        yaw, pitch = c["yaw"], c["pitch"]
+        if s["subject"] in ("zombie", "creeper") and s["camera"] == "first_person":
+            if self.site_name == "house" and self.site.inside(self.cur["pos"]):
+                t0 = self._walk_to(t0, (self.site.hx + 2.5, self.site.hy + 2.5, 0.0))
+            path = self.mobs[s["subject"]]
+            m = path[-1]
+            yaw, pitch = look_angles(self._eye(), (m[1], m[2], 1.4))
+            self._key(t0 + 0.25, yaw=yaw, pitch=pitch)
+        span = t1 - t0
+        self._key(t0 + 0.55 * span, yaw=yaw + 0.10 * (1 if rnd(self.seed + int(t0)) > 0.5 else -1), pitch=pitch + 0.03)
+        self._key(t1 - 0.02, yaw=yaw - 0.04, pitch=pitch)
+
+    # ---------------------------------------------------------- house parts
+    def _part_tree(self, s):
+        site = self.site
+        t = s["start"]
+        tx, ty = site.tree
+        t = self._walk_to(t, (tx + 0.5, ty - 1.4, 0.0))
+        k = self._fit(t, s["end"], [BREAK[("oak_log", "hand")]] * len(site.chop))
+        for cell in site.chop:
+            t = self._break(t, cell, "hand", speed=k)
+            self._pickup(t, "oak_log")
+        self._key(min(s["end"] - 0.02, t + 0.3))
+
+    def _part_table(self, s):
+        t = s["start"] + 0.1
+        cell = self.site.table
+        self._set_bar(t, ["oak_log", "oak_planks", "crafting_table", "stick", None, None, None, None, None])
+        stand = (cell[0] + 0.5, cell[1] - 1.6, 0.0)
+        t = self._walk_to(t, stand)
+        t = self._place(t + 0.2, cell, "crafting_table", 0.5)
+        self._key(min(s["end"] - 0.02, t + 0.4), pitch=-0.35)
+
+    def _house_bar(self, t):
+        if "cobblestone" not in self.cur["bar"]:
+            self._set_bar(t, ["cobblestone", "oak_planks", "oak_log", "glass", "oak_door", "torch", "crafting_table", None, None])
+
+    def _build(self, s, cells, spots):
+        """Place cells in order, walking between standing spots (spot(cell) gives where to stand)."""
+        self._house_bar(s["start"])
+        t = s["start"] + 0.05
+        walk = 0.0
+        prev = self.cur["pos"]
+        for c in cells:
+            sp = spots(c)
+            if sp != prev:                                         # the real way there, round the walls
+                legs = [prev] + self._route(prev, sp)
+                for a, b in zip(legs, legs[1:]):
+                    d = math.dist(a[:2], b[:2])
+                    walk += 0.18 + d / (SPRINT if d > 4.0 else WALK)
+            prev = sp
+        avail = max(0.4, s["end"] - t - 0.3 - walk)
+        dt = clamp(avail / max(1, len(cells)), 0.08, 0.42)
+        for x, y, z, block in self._order(cells):
+            sp = spots((x, y, z, block))
+            if sp != self.cur["pos"]:
+                t = self._walk_to(t, sp)
+            t = self._place(t, (x, y, z), block, dt)
+        self._key(max(t + 0.05, s["end"] - 0.02))
+
+    def _order(self, cells):
+        """The given order, except that a block with nothing to rest on yet waits until it has."""
+        have = set(self._solid_now) | set(self.placed) | set(self.present)
+        left, out = list(cells), []
+        while left:
+            for i, c in enumerate(left):
+                cell = c[:3]
+                below_only = c[3] in ("torch", "oak_door")
+                ok = any((cell[0] + d[0], cell[1] + d[1], cell[2] + d[2]) in have or cell[2] + d[2] < 0
+                         for d in (((0, 0, -1),) if below_only else NEIGHBOURS))
+                if ok:
+                    break
+            else:
+                i = 0
+            c = left.pop(i)
+            have.add(c[:3])
+            out.append(c)
+        return out
+
+    def _outside_spot(self, c):
+        """Stand outside, in front of the wall the block is in, two blocks out."""
+        site = self.site
+        x, y = c[0], c[1]
+        cx, cy = site.hx + 2.5, site.hy + 2.5
+        dx, dy = x + 0.5 - cx, y + 0.5 - cy
+        if abs(dx) > abs(dy):
+            return (cx + math.copysign(5.0, dx), cy, 0.0)
+        return (cx, cy + math.copysign(5.0, dy), 0.0)
+
+    def _middle(self, c=None):
+        """The middle of the plot: every block of the walls is within reach from here (2.8-3.0 blocks)."""
+        return (self.site.hx + 2.5, self.site.hy + 2.5, 0.0)
+
+    def _part_foundation(self, s):
+        self._build(s, self.site.plan["foundation"], self._middle)
+
+    def _part_walls(self, s):
+        self._build(s, self.site.plan["walls"], self._middle)
+
+    def _part_windows(self, s):
+        self._build(s, self.site.plan["windows"], self._middle)
+
+    def _part_roof(self, s):
+        site = self.site
+        inside = (site.hx + 2.5, site.hy + 2.5, 0.0)
+
+        if self.cur["pos"] != inside:
+            s = dict(s, start=self._walk_to(s["start"], inside))
+        self._build(s, site.plan["roof"], lambda c: inside)
+
+    def _part_door(self, s):
+        site = self.site
+        # from inside if the player is in (the night is spent behind it), else from outside
+        spot = (site.door[0] + 0.5, site.door[1] + 1.6, 0.0) if site.inside(self.cur["pos"]) else (site.door[0] + 0.5, site.door[1] - 1.6, 0.0)
+        self._build(s, site.plan["door"], lambda c: spot)
+
+    def _part_torches(self, s):
+        site = self.site
+        cells = site.plan["torches"]
+        inside = (site.hx + 2.5, site.hy + 2.6, 0.0)
+        outside = (site.door[0] + 0.5, site.door[1] - 2.2, 0.0)
+
+        def spot(c):
+            return inside if site.inside((c[0] + 0.5, c[1] + 0.5)) else outside
+        # outside first, then in through the door, which closes behind
+        cells = sorted(cells, key=lambda c: site.inside((c[0] + 0.5, c[1] + 0.5)))
+        self._build(s, cells, spot)
+
+    # ---------------------------------------------------------- mine parts
+    def _dig_cells(self, t, end, cells, tool, then=None):
+        """Break cells one after another so they are done by end. Returns the time after the last."""
+        deep = getattr(self.site, "DEEP", None)
+        steps = sum(1 for c in cells if then and (self._step_floor_cell(c) or c[2] == deep))
+        k = self._fit(t + 0.5 * steps, end, [BREAK.get((self.present.get(c, "stone"), tool), 0.8) for c in cells])
+        for c in cells:
+            t = self._break(t, c, tool, speed=k)
+            self._pickup(t, self.ops[-1]["drop"])
+            if then:
+                t = then(t, c)
+        return t
+
+    def _dig(self, s, cells, tool, then=None):
+        t = s["start"] + 0.05
+        deep = getattr(self.site, "DEEP", None)
+        steps = sum(1 for c in cells if then and (self._step_floor_cell(c) or c[2] == deep))
+        k = self._fit(t + 0.5 * steps, s["end"], [BREAK.get((self.present.get(c, "stone"), tool), 0.8) for c in cells])
+        for c in cells:
+            t = self._break(t, c, tool, speed=k)
+            item = self.ops[-1]["drop"]
+            self._pickup(t, item)
+            if then:
+                t = then(t, c)
+        self._key(max(t + 0.05, s["end"] - 0.02))
+        return t
+
+    def _part_entrance(self, s):
+        site = self.site
+        t = self._walk_to(s["start"] + 0.05, (0.5, 1.6, 0.0))
+        t = self._dig_cells(t, s["end"] - 0.55, site.stair[0], "stone_pickaxe")
+        self._walk_to(t, (0.5, 3.5, 0.0))                       # into the opening
+        self._key(s["end"] - 0.02)
+
+    def _step_down(self, t, cell):
+        """After the floor block of a step is gone, step down onto the one below."""
+        if cell[2] == cell[2] and cell == self._step_floor_cell(cell):
+            dest = (cell[0] + 0.5, cell[1] + 0.5, float(cell[2]))
+            p = self.cur["pos"]
+            t = self._walk_leg(t, (p[0], cell[1] + 0.25, p[2]), WALK)     # to the edge of the step
+            t = self._walk_leg(t, dest, 8.0)                               # and drop down onto the next one
+            return t
+        return t
+
+    def _step_floor_cell(self, cell):
+        for step in self.site.stair:
+            if cell == step[-1]:
+                return cell
+        return None
+
+    def _part_stairs(self, s):
+        site = self.site
+        cells = [c for step in site.stair[1:4] for c in step]
+        self._dig(s, cells, "stone_pickaxe", then=self._step_down)
+
+    def _part_coal(self, s):
+        cells = [c for c, b in self.site.ore.items() if b == "coal_ore"]
+        self._dig(s, cells, "stone_pickaxe")
+
+    def _part_torch(self, s):
+        """Dig one more step, light it with a torch on the wall, and carry on down."""
+        site = self.site
+        span = s["end"] - s["start"]
+        # dig the next step, light it from where the player stands (not in the torch's spot), then go down
+        t = self._dig(dict(s, end=s["start"] + 0.4 * span), site.stair[4], "stone_pickaxe")
+        cell, facing = site.torches[0]
+        t = self._wall_torch(t, cell, facing)
+        t = self._step_down(t, site.stair[4][-1])
+        self._dig(dict(s, start=t), site.stair[5], "stone_pickaxe", then=self._step_down)
+
+    def _wall_torch(self, t, cell, facing):
+        wall = (cell[0] - facing[0], cell[1] - facing[1], cell[2] - facing[2])
+        self._check_reach(cell, "place")
+        face = tuple((centre(cell)[i] + centre(wall)[i]) / 2 for i in range(3))
+        yaw, pitch = look_angles(self._eye(), face)
+        self._key(t + 0.15, yaw=yaw, pitch=pitch)
+        self._hold(t, "torch")
+        self.ops.append({"kind": "place", "cell": cell, "block": "wall_torch", "t0": t + 0.18, "t1": t + 0.18,
+                         "tool": "torch", "facing": facing})
+        return t + 0.35
+
+    def _part_iron(self, s):
+        cells = [c for c, b in self.site.ore.items() if b == "iron_ore"]
+        self._dig(s, cells, "stone_pickaxe")
+
+    def _part_deep(self, s):
+        """A cut: forty minutes later, deep down, with an iron pickaxe."""
+        site = self.site
+        d = site.DEEP
+        t = s["start"]
+        bar = ["iron_pickaxe", "torch", "cobblestone", "coal", "raw_iron", "stone_pickaxe", None, None, None]
+        self._set_bar(t, bar)
+        self._key(t, pos=(0.5, 59.5, float(d)), yaw=0.0, pitch=-0.05, jump=True)
+        self._hold(t, "iron_pickaxe")
+        cell, facing = site.torches[1]
+        t = self._wall_torch(t + 0.2, cell, facing)
+
+        def forward(tt, c):
+            if c[2] == d:
+                return self._walk_to(tt, (0.5, c[1] + 0.5, float(d)), speed=WALK)
+            return tt
+        cells = [c for seg in site.deep[:3] for c in seg]
+        self._dig(dict(s, start=t), cells, "iron_pickaxe", then=forward)
+
+    def _part_lava(self, s):
+        site = self.site
+        t = s["start"] + 0.05
+        t = self._break(t, site.lava_hole, "iron_pickaxe", speed=0.6)
+        self._pickup(t, "cobbled_deepslate")
+        # lava is there; a source takes 1.5 s to flow one block, so the hole is closed well before that
+        t += 0.35
+        t = self._place(t, site.lava_hole, "cobblestone", 0.45)
+        self.ops[-1]["sealed"] = True
+        self._key(max(t + 0.1, s["end"] - 0.02))
+
+    def _part_diamonds(self, s):
+        site = self.site
+        d = site.DEEP
+
+        def forward(tt, c):
+            if c[2] == d and c[0] == 0:
+                return self._walk_to(tt, (0.5, c[1] + 0.5, float(d)), speed=WALK)
+            return tt
+        cells = [c for seg in site.deep[3:] for c in seg]
+        t = self._dig(dict(s, end=s["start"] + 0.45 * (s["end"] - s["start"])), cells, "iron_pickaxe", then=forward)
+        self._dig(dict(s, start=t), site.diamonds, "iron_pickaxe")
+
+    # ---------------------------------------------------------- mobs
+    def _mob_shot(self, s):
+        """A zombie (or creeper) walks up at night. At the house it stops at the wall, outside the window."""
+        who = s["subject"]
+        path = self.mobs.setdefault(who, [])
+        if self.site_name == "house":
+            w = self.site.windows[0]
+            stop = (w[0] - 1.6, w[1] + 0.5)
+            start = (stop[0] - 7.0, stop[1] - 3.0)
+        else:
+            p = self.cur["pos"]
+            stop = (p[0], p[1] + 3.2)
+            start = (p[0], p[1] + 9.0)
+        if not path:
+            path.append((s["start"], *start, 0.0, False))
+        yaw, _ = look_angles((*start, 0), (*stop, 0))
+        walk_end = min(s["end"], s["start"] + math.dist(start, stop) / 1.9)
+        path.append((s["start"] + 0.01, *path[-1][1:3], yaw, True))
+        path.append((walk_end, *stop, yaw, False))
+
+    def mob(self, who, t):
+        path = self.mobs.get(who)
+        if not path or t < path[0][0]:
+            return None
+        if t >= path[-1][0]:
+            k = path[-1]
+            return {"loc": (k[1], k[2], 0.0), "yaw": k[3], "walking": False, "phase": 0.0}
+        for a, b in zip(path, path[1:]):
+            if a[0] <= t < b[0]:
+                u = (t - a[0]) / max(1e-6, b[0] - a[0])
+                x, y = a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u
+                return {"loc": (x, y, 0.0), "yaw": b[3], "walking": b[4], "phase": 2.6 * math.dist(a[1:3], (x, y))}
+        return None
+
+    # ---------------------------------------------------------- what the renderer asks
+    def player(self, t):
+        """feet position, yaw, pitch, whether walking, view bob phase."""
+        ks = self.keys
+        if t <= ks[0][0]:
+            k = ks[0]
+            return {"pos": k[1:4], "yaw": k[4], "pitch": k[5], "walking": False, "bob": 0.0}
+        i = max(0, min(len(ks) - 2, _bisect(self._keys_t, t) - 1))
+        a, b = ks[i], ks[i + 1]
+        u = clamp((t - a[0]) / max(1e-6, b[0] - a[0]))
+        pos = tuple(a[1 + j] + (b[1 + j] - a[1 + j]) * u for j in range(3))
+        e = smooth(u)
+        yaw = a[4] + (b[4] - a[4]) * e
+        pitch = a[5] + (b[5] - a[5]) * e
+        moving = math.dist(a[1:4], b[1:4]) > 0.05
+        dist = sum(math.dist(ks[j][1:4], ks[j + 1][1:4]) for j in range(i)) + math.dist(a[1:4], pos)
+        return {"pos": pos, "yaw": yaw, "pitch": pitch, "walking": moving, "bob": dist * 2.6}
+
+    def blocks(self, t):
+        """Which changing blocks are there at t: {cell: block}, and the crack being drawn (cell, stage 0-9)."""
+        out = dict(self.site.breakable())
+        crack = None
+        for op in self.ops:
+            if op["t0"] > t:
+                break
+            if op["kind"] == "place":
+                out[op["cell"]] = op["block"]
+            elif t >= op["t1"]:
+                out.pop(op["cell"], None)
+            else:
+                crack = (op["cell"], min(9, int(10 * (t - op["t0"]) / (op["t1"] - op["t0"]))))
+        return out, crack
+
+    def drop_at(self, op, t):
+        """Where a broken block's item is at t: it hops out, waits, then flies to the player. (position, spin) or None."""
+        if op["kind"] != "break" or not (op["t1"] <= t < op["t1"] + 0.75):
+            return None
+        age = t - op["t1"]
+        c = centre(op["cell"])
+        if age < 0.55:
+            hop = 0.25 * math.sin(math.pi * min(1.0, age / 0.35))
+            return (c[0], c[1], c[2] - 0.25 + hop), age * 2.2
+        eye = self._eye(self.player(t)["pos"])
+        u = smooth((age - 0.55) / 0.2)
+        return tuple(c[j] + (eye[j] - 0.6 * (j == 2) - c[j]) * u for j in range(3)), age * 2.2
+
+    def drops(self, t):
+        """Items lying on the ground or flying to the player: [(item, position, spin)]."""
+        out = []
+        for op in self.ops:
+            d = self.drop_at(op, t)
+            if d is not None:
+                out.append((op["drop"], d[0], d[1]))
+        return out
+
+    def swing(self, t):
+        """0..1 phase of the arm swing (placing swings once, breaking swings over and over), or None."""
+        for op in self.ops:
+            if op["kind"] == "place" and 0 <= t - op["t0"] < 0.25:
+                return (t - op["t0"]) / 0.25
+            if op["kind"] == "break" and op["t0"] <= t < op["t1"]:
+                return ((t - op["t0"]) / 0.3) % 1.0
+        return None
+
+    def holding(self, t):
+        item = "hand"
+        for k, it in self.held:
+            if k > t:
+                break
+            item = it
+        return item
+
+    def hotbar(self, t):
+        """(items in the 9 slots, which slot is selected)."""
+        bar = [None] * 9
+        for k, b in self.hotbar_keys:
+            if k > t:
+                break
+            bar = b
+        item = self.holding(t)
+        slot = bar.index(item) if item in bar else 0
+        return bar, slot
+
+    def first_person(self, t):
+        return _shot_at(self.shots, t)["camera"] == "first_person"
+
+    def underground(self, t):
+        return self.player(t)["pos"][2] < -2.5
+
+    def camera(self, t):
+        """(position, look-at point, lens)."""
+        s = _shot_at(self.shots, t)
+        pl = self.player(t)
+        px, py, pz = pl["pos"]
+        if s["camera"] == "first_person":
+            bob = 0.045 * abs(math.sin(pl["bob"])) if pl["walking"] else 0.0
+            side = 0.03 * math.sin(pl["bob"]) if pl["walking"] else 0.0
+            yaw, pitch = pl["yaw"], pl["pitch"]
+            eye = (px + side * math.cos(yaw), py - side * math.sin(yaw), pz + EYE + bob)
+            d = direction(yaw, pitch)
+            return eye, (eye[0] + d[0], eye[1] + d[1], eye[2] + d[2]), 21.0
+        return self._third(s, t, pl)
+
+    def _focus(self, s, t, pl):
+        if s["subject"] in ("zombie", "creeper"):
+            m = self.mob(s["subject"], t)
+            if m:
+                return m["loc"]
+        if self._frames_house(s):
+            return (self.site.hx + 2.5, self.site.hy + 2.5, 0.0)
+        return pl["pos"]
+
+    def _frames_house(self, s):
+        """A building shot, or a shot of Steve with nothing to do: the camera shows the whole house."""
+        if self.site_name != "house":
+            return False
+        part = s.get("part")
+        return part in ("foundation", "walls", "windows", "roof", "door", "torches") or (not part and s["subject"] == "steve")
+
+    def _third(self, s, t, pl):
+        length = max(0.5, s["end"] - s["start"])
+        u = clamp((t - s["start"]) / length)
+        fx, fy, fz = self._focus(s, t, pl)
+        side = 1.0 if rnd(self.seed * 13 + int(s["start"] * 10)) > 0.5 else -1.0
+        cam = s["camera"]
+        build = self._frames_house(s)
+        r = 10.0 if build else 6.0
+        if cam == "orbit":
+            a = math.radians(200) + side * (0.9 * u)
+            pos, look, lens = (fx + r * math.sin(a), fy + r * math.cos(a), fz + (5.5 if build else 2.6)), (fx, fy, fz + 1.4), 26
+        elif cam == "wide":
+            pos, look, lens = (fx + 11 * side, fy - 12 + 2 * u, fz + 9 - u), (fx, fy, fz + 1.0), 26
+        elif cam == "over_shoulder":
+            yaw = pl["yaw"]
+            back = direction(yaw, 0.0)
+            pos = (pl["pos"][0] - 2.4 * back[0] + 0.7 * back[1], pl["pos"][1] - 2.4 * back[1] - 0.7 * back[0], pl["pos"][2] + 2.3)
+            look, lens = (pl["pos"][0] + 4 * back[0], pl["pos"][1] + 4 * back[1], pl["pos"][2] + 1.2 + 3 * math.sin(pl["pitch"])), 26
+        elif cam == "top":
+            pos, look, lens = (fx + 0.5, fy - 0.5 - 2 * u, fz + 17 - 3 * u), (fx, fy, fz), 26
+        elif cam == "low":
+            pos, look, lens = (fx + (2.6 + 0.6 * u) * side, fy - 4.2 - 0.4 * u, fz + 0.35 + 0.2 * u), (fx, fy, fz + 1.8), 24
+        elif cam == "close":
+            pos, look, lens = (fx + 1.1 * side, fy - 2.4 + 0.3 * u, fz + 1.7), (fx, fy, fz + 1.5), 34
+        elif cam == "push_in":
+            dd = 11.0 - 6.0 * smooth(u) if build else 7.0 - 3.0 * smooth(u)
+            pos, look, lens = (fx + 0.3 * dd * side, fy - dd, fz + 1.6 + 0.25 * dd), (fx, fy, fz + 1.4), 28
+        elif cam == "pull_out":
+            dd = 4.0 + 7.0 * smooth(u)
+            pos, look, lens = (fx + 0.3 * dd * side, fy - dd, fz + 1.6 + 0.3 * dd), (fx, fy, fz + 1.3), 28
+        else:  # track
+            pos, look, lens = (fx + 5.0 * side, fy + 1.5 * u - 1.0, fz + 1.8), (fx, fy + 0.8, fz + 1.2), 28
+        return self._clear(t, s, pos, look, lens)
+
+    def _clear(self, t, s, pos, look, lens):
+        """Keep a low camera out of characters it is not filming, and out of the house's walls."""
+        x, y, z = pos
+        if z < 2.6:
+            others = []
+            if s["subject"] != "steve":
+                others.append(self.player(t)["pos"])
+            for who in ("zombie", "creeper"):
+                m = self.mob(who, t)
+                if m and who != s["subject"]:
+                    others.append(m["loc"])
+            for o in others:
+                dx, dy = x - o[0], y - o[1]
+                d = math.hypot(dx, dy)
+                if d < CLEAR:
+                    if d < 1e-6:
+                        dx, dy, d = 1.0, 0.0, 1.0
+                    k = (CLEAR - d) / d
+                    x, y = x + dx * k, y + dy * k
+        return (x, y, z), look, lens
+
+    def hero(self, kind):
+        """(t, camera position, look-at point, lens) for the thumbnail (wide) or cover (tall)."""
+        t = float(self.tl["hero"]["t"])
+        if self.site_name == "house":
+            f = (self.site.hx + 2.5, self.site.hy + 2.5, 0.0)
+            pos = (f[0] - 7.5, f[1] - 8.5, 4.2)
+            look = (f[0] + (1.2 if kind == "wide" else 0.0), f[1], 2.0)
+            return t, pos, look, 26 if kind == "wide" else 24
+        pos, look, lens = self.camera(t)
+        return t, pos, look, lens
+
+    def events(self):
+        """Sounds the game makes: each block placed, each hit while breaking, the break, the pick-up pop, steps."""
+        out = []
+        for op in self.ops:
+            if op["kind"] == "place":
+                out.append({"t": round(op["t0"], 3), "type": "place",
+                            "pitch": round(0.3 + 0.4 * rnd(int(op["t0"] * 100)), 3)})
+            else:
+                k = op["t0"]
+                while k < op["t1"] - 0.05:
+                    out.append({"t": round(k, 3), "type": "dig", "pitch": round(0.4 + 0.3 * rnd(int(k * 100)), 3)})
+                    k += 0.25
+                out.append({"t": round(op["t1"], 3), "type": "break", "pitch": 0.5})
+                out.append({"t": round(op["t1"] + 0.6, 3), "type": "plop", "pitch": 0.7})
+        last = -1.0
+        k = 0
+        while k * STEP < self.duration:
+            t = k * STEP
+            if self.player(t)["walking"] and t - last > 0.42:
+                out.append({"t": round(t, 3), "type": "step", "pitch": round(0.3 + 0.4 * rnd(int(t * 100)), 3)})
+                last = t
+            k += 1
+        return sorted(out, key=lambda e: e["t"])
+
+
+def _bisect(xs, t):
+    lo, hi = 0, len(xs)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if xs[mid] <= t:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo

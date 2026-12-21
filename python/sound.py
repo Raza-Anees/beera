@@ -148,6 +148,10 @@ def effect(e, mood):
         return mix(thud(150 + 40 * p, 0.12, 0.5, seed), 0.3 * tone(900, 500, 0.05, 40)), 0.5
     if kind == "thud":
         return thud(70, 0.3, 0.6, seed), 0.7
+    if kind == "dig":                      # one hit while breaking a block (mc_play)
+        return mix(thud(110 + 50 * p, 0.07, 0.8, seed), 0.5 * noise(0.07, 1800, 1.0, seed) * np.exp(-np.arange(int(0.07 * SR)) / (0.02 * SR))), 0.32
+    if kind == "break":                    # the block gives way
+        return mix(thud(90, 0.16, 0.9, seed), 0.6 * noise(0.16, 1400, 1.4, seed) * np.exp(-np.arange(int(0.16 * SR)) / (0.05 * SR))), 0.55
     if kind == "step" or kind == "hop":
         return thud(120 + 60 * p, 0.1, 0.25, seed), 0.4
     if kind == "leaf":

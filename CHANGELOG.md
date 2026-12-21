@@ -1,5 +1,19 @@
 # Changelog
 
+## Gameplay videos (2026-12-21)
+
+The new `mc_play` template shows Minecraft being played (details in docs/GAMEPLAY.md).
+- **First person:** the hand and the held item, the crosshair, the hotbar, hearts, food and the XP bar, all with the game's sprites. Third-person shots show Steve doing the same work.
+- **The game's rules:** survival reach, break times by block and tool, the right tool for each ore, drops into the hotbar, blocks placed only against blocks, and a player who never walks through walls. 10 destroy stages for the cracks.
+- **Two sites, each with parts in the game's order:**
+  - house: tree, table, foundation, walls, windows, roof, torches, door
+  - mine: entrance, stairs, coal, torch, iron, deep, lava, diamonds
+- **The idea format** gets `template: "mc_play"`, `site`, a `part` per shot and the `first_person` camera. It checks the order of the parts and that zombies only come out in the dark.
+- **Errors:** a part that doesn't fit its shot stops the scene with `bad_input` and says which beat needs more words.
+- **Sounds:** synthesized `dig` and `break` effects.
+- **Two new shorts:** `scripts/ideas/one-day-house.json` and `scripts/ideas/down-to-diamonds.json`.
+- **Tests:** frame-by-frame rule checks in `blender/templates/test_mc_play_logic.py` (run by vitest), plus schema tests.
+
 ## Phase 8: scale (2026-12-21)
 
 What works (details in docs/PHASE8.md):

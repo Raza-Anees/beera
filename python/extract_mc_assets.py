@@ -22,13 +22,20 @@ mossy_cobblestone oak_log oak_log_top oak_leaves oak_planks oak_sapling glass to
 poppy dandelion short_grass fire_0 oak_door_top oak_door_bottom coal_ore iron_ore deepslate stone_bricks
 spruce_planks spruce_log bricks cornflower azure_bluet oxeye_daisy bookshelf crafting_table_front
 crafting_table_side crafting_table_top furnace_front furnace_side furnace_top glowstone lantern
-white_wool red_wool farmland wheat_stage7 andesite""".split()
+white_wool red_wool farmland wheat_stage7 andesite
+diamond_ore deepslate_diamond_ore lava_still ladder oak_trapdoor cobbled_deepslate""".split() + [f"destroy_stage_{i}" for i in range(10)]
 
 OTHER = [
     "entity/player/wide/steve.png", "entity/player/wide/alex.png",
     "entity/zombie/zombie.png", "entity/creeper/creeper.png",
     "environment/celestial/sun.png", "environment/celestial/moon/full_moon.png",
     "environment/clouds.png", "particle/generic_7.png", "item/iron_pickaxe.png",
+    # gameplay (first person): the hotbar, crosshair, hearts and food, and what is in the hand
+    "gui/sprites/hud/hotbar.png", "gui/sprites/hud/hotbar_selection.png", "gui/sprites/hud/crosshair.png",
+    "gui/sprites/hud/heart/full.png", "gui/sprites/hud/heart/container.png", "gui/sprites/hud/food_full.png",
+    "gui/sprites/hud/food_empty.png", "gui/sprites/hud/experience_bar_background.png",
+    "item/wooden_pickaxe.png", "item/stone_pickaxe.png", "item/diamond_pickaxe.png", "item/wooden_axe.png",
+    "item/diamond.png", "item/stick.png", "item/oak_door.png", "item/coal.png", "item/raw_iron.png",
 ]
 
 
