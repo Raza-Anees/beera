@@ -190,5 +190,6 @@ def main(fn):
         sys.exit(2)
     except Exception as e:                                   # noqa: BLE001
         traceback.print_exc()
-        emit("ERROR", f"tool_failed {type(e).__name__}: {e}")
+        kind = getattr(e, "kind", None)                    # a template can say the shot list is the problem
+        emit("ERROR", f"{kind} {e}" if kind else f"tool_failed {type(e).__name__}: {e}")
         sys.exit(1)

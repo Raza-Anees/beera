@@ -1,5 +1,34 @@
 # Changelog
 
+## Getting better every day (2026-12-21)
+
+Details in docs/GETTING-BETTER.md. The gaming PC setup is in docs/GAMING-PC.md.
+- **The learning loop knows gameplay.** The bandit and the findings now test `kind` (story or gameplay), `site` (house or mine) and `view` (first person, mixed, third person). They are read from what each video really was, so typed videos count too.
+- **The ideas writer suggests gameplay.**
+  - `ideation@3` explains both kinds and the sites. It mixes them, follows the learnings when they pick one, and keeps long videos to stories.
+  - `script@3` gets rules for the idea’s kind, and its answer must use the right template, the right site, and every part in order.
+  - The recipe gets `kind` and `site`; a missing kind means a story.
+- **Daily note** (`reports/daily-<date>.md`, from 09:00): yesterday in numbers, what viewers did, what you said, and up to 3 things worth fixing.
+- **Give this to Claude:** every fix, in the daily note and the weekly review, comes as a ready-to-paste instruction with the rules.
+  - The Proposals screen lists daily notes and weekly reviews, and has a *Yesterday’s note* button.
+  - Settings can turn the daily note off.
+- `reports/` is git-ignored. `python/requirements.txt` lists the Python packages.
+
+## Gameplay videos (2026-12-21)
+
+The new `mc_play` template shows Minecraft being played (details in docs/GAMEPLAY.md).
+- **First person:** the hand and the held item, the crosshair, the hotbar, hearts, food and the XP bar, all with the game's sprites. Third-person shots show Steve doing the same work.
+- **The game's rules:** survival reach, break times by block and tool, the right tool for each ore, drops into the hotbar, blocks placed only against blocks, and a player who never walks through walls. 10 destroy stages for the cracks.
+- **Two sites, each with parts in the game's order:**
+  - house: tree, table, foundation, walls, windows, roof, torches, door
+  - mine: entrance, stairs, coal, torch, iron, deep, lava, diamonds
+- **The idea format** gets `template: "mc_play"`, `site`, a `part` per shot and the `first_person` camera. It checks the order of the parts and that zombies only come out in the dark.
+- **Errors:** a part that doesn't fit its shot stops the scene with `bad_input` and says which beat needs more words.
+- **Sounds:** synthesized `dig` and `break` effects.
+- **Two new shorts:** `scripts/ideas/one-day-house.json` and `scripts/ideas/down-to-diamonds.json`.
+- **New video screen:** a Story / Gameplay switch. Gameplay adds a site choice and, per shot, what the player does (in the game’s order). Weather and time-lapse are hidden, and the format rejects rain because the scene doesn’t draw it yet. An untouched example swaps for the other kind’s example. The screenshot capture can click a button first (`BEERA_CAPTURE_CLICK`).
+- **Tests:** frame-by-frame rule checks in `blender/templates/test_mc_play_logic.py` (run by vitest), plus schema tests.
+
 ## Phase 8: scale (2026-12-21)
 
 What works (details in docs/PHASE8.md):

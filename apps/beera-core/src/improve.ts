@@ -8,7 +8,7 @@
 //   merge          is yours. Beera never merges, pushes or deploys a proposal.
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { Db } from "./db.ts";
@@ -203,7 +203,22 @@ export function proposalsFrom(w: Week): Draft[] {
 // ---------------------------------------------------------------- the report
 const mins = (s: number) => (s >= 90 ? `${Math.round(s / 60)} min` : `${s}s`);
 
-export function reportMarkdown(w: Week, ps: Draft[], direction: string | null) {
+/** A proposal as an instruction you can paste to Claude (Claude Code) as it is, to have Beera improved. */
+export function instructionFor(p: Draft, repo = "the Beera repo") {
+  return [
+    `In my Beera project (${repo}), please: ${p.title}.`,
+    `Why: ${p.why}`,
+    ...(p.evidence.length ? [`Evidence: ${p.evidence.join("; ")}.`] : []),
+    `Start with: ${p.files.length ? p.files.join(", ") : "docs/BUILD_SPEC.md and the latest report in reports/"}.`,
+    "Rules: follow docs/BUILD_SPEC.md and docs/DECISIONS.md, keep the change small, add or update tests so npm test passes,",
+    "and ask me before deleting files, rewriting my own tools, changing Git history, publishing anything, or adding anything that costs money.",
+    "Commit on a new branch; don't merge or push without asking me.",
+  ].join("\n");
+}
+
+const instructionBlock = (p: Draft, repo?: string) => ["", "   Give this to Claude:", "", "   ```text", ...instructionFor(p, repo).split("\n").map((l) => `   ${l}`), "   ```", ""];
+
+export function reportMarkdown(w: Week, ps: Draft[], direction: string | null, repo?: string) {
   const L: string[] = [];
   L.push(`# Weekly review, ${w.from.slice(0, 10)} to ${w.to.slice(0, 10)}`, "");
   L.push("## The week in numbers", "");
@@ -239,8 +254,30 @@ export function reportMarkdown(w: Week, ps: Draft[], direction: string | null) {
     L.push(`${i + 1}. **${p.title}** (${p.kind.replace("_", " ")}; impact ${p.impact}/5, effort ${p.effort}/5)`);
     L.push(`   ${p.why}`);
     if (p.evidence.length) L.push(`   Evidence: ${p.evidence.join("; ")}.`);
+    L.push(...instructionBlock(p, repo));
   });
-  L.push("", "Approve a proposal on the Proposals screen to give it its own branch. Beera never merges it; you do.", "");
+  L.push("", "Approve a proposal on the Proposals screen to give it its own branch, or paste its instruction to Claude. Beera never merges it; you do.", "");
+  return L.join("\n");
+}
+
+/** The morning note: what yesterday's jobs, checks, decisions and viewers showed, and what is worth fixing. */
+export function dailyMarkdown(w: Week, ps: Draft[], day: string, repo?: string) {
+  const L: string[] = [`# Daily note, ${day}`, ""];
+  L.push(`- Jobs: ${w.jobs.total} (${w.jobs.done} done, ${w.jobs.failed} failed). Videos: ${w.videos.made} made, ${w.videos.approved} approved, ${w.videos.rejected} rejected, ${w.videos.waiting} waiting for you.`);
+  L.push(`- Quality checks: ${w.qc.reruns} automatic re-runs${Object.keys(w.qc.failures).length ? ` (${Object.entries(w.qc.failures).map(([c, n]) => `${c} ${n}`).join(", ")})` : ""}${w.qc.gave_up ? `, ${w.qc.gave_up} gave up` : ""}.`);
+  const slow = [...w.stages].sort((a, b) => b.avg_s - a.avg_s)[0];
+  if (slow) L.push(`- Slowest stage: ${slow.name}, ${mins(Math.round(slow.avg_s))} on average over ${slow.runs} run${slow.runs === 1 ? "" : "s"}.`);
+  for (const e of w.errors.slice(0, 3)) L.push(`- Error: ${e.count} × ${e.kind} in ${e.stage}: ${e.example}`);
+  const an = Object.entries(w.analytics).filter(([, a]) => a.videos);
+  for (const [g, a] of an) for (const f of a.findings.slice(0, 3)) L.push(`- Viewers (${g}): ${f}`);
+  for (const n of [...w.videos.reject_notes, ...w.ideas.reject_reasons].slice(0, 4)) L.push(`- You said: ${n}`);
+  L.push("", "## Worth fixing", "");
+  if (!ps.length) L.push(w.jobs.total ? "- Nothing went wrong often enough to fix. The weekly review looks at the whole week." : "- Nothing ran yesterday.");
+  ps.slice(0, 3).forEach((p, i) => {
+    L.push(`${i + 1}. **${p.title}** (impact ${p.impact}/5, effort ${p.effort}/5)`, `   ${p.why}`);
+    L.push(...instructionBlock(p, repo));
+  });
+  L.push("", "These are notes only; the weekly review turns what keeps happening into proposals on the Proposals screen.", "");
   return L.join("\n");
 }
 
@@ -302,8 +339,31 @@ export class Improver {
 
   reports() {
     const dir = path.join(this.o.home, "reports");
-    return (this.sql.prepare("SELECT report, MIN(created_at) AS at, COUNT(*) AS n FROM proposals GROUP BY report ORDER BY report DESC").all() as { report: string; at: string; n: number }[])
+    const weekly = (this.sql.prepare("SELECT report, MIN(created_at) AS at, COUNT(*) AS n FROM proposals GROUP BY report ORDER BY report DESC").all() as { report: string; at: string; n: number }[])
       .map((r) => ({ ...r, exists: existsSync(path.join(dir, r.report)) }));
+    // a weekly review with no proposals and the daily notes are files only
+    const files = existsSync(dir) ? readdirSync(dir).filter((f) => /^(weekly|daily)-\d{4}-\d{2}-\d{2}\.md$/.test(f)) : [];
+    for (const f of files) if (!weekly.some((r) => r.report === f)) weekly.push({ report: f, at: statSync(path.join(dir, f)).mtime.toISOString(), n: 0, exists: true });
+    return weekly.sort((a, b) => b.report.slice(-13).localeCompare(a.report.slice(-13)) || a.report.localeCompare(b.report));
+  }
+
+  /** The note on one day (by default yesterday): written to reports/daily-<that day>.md. */
+  daily(at = new Date()) {
+    const to = new Date(at.getFullYear(), at.getMonth(), at.getDate());
+    const from = new Date(to);
+    from.setDate(from.getDate() - 1);
+    const w = weekData(this.o.db, this.o.learning, from.toISOString(), to.toISOString());
+    const name = `daily-${localDate(from)}.md`;
+    const dir = path.join(this.o.home, "reports");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, name), dailyMarkdown(w, proposalsFrom(w), localDate(from), this.o.repo));
+    return { report: name, file: path.join(dir, name), day: w };
+  }
+
+  /** Is yesterday's note still to write? (From 09:00, after the night renders.) */
+  dailyDue(at = new Date()) {
+    const y = new Date(at.getFullYear(), at.getMonth(), at.getDate() - 1);
+    return at.getHours() >= 9 && !existsSync(path.join(this.o.home, "reports", `daily-${localDate(y)}.md`));
   }
 
   /** The weekly review: the week's numbers, a report file and its proposals. `at` is any moment of the week after the one reviewed. */
@@ -322,7 +382,7 @@ export class Improver {
     const name = `weekly-${localDate(to)}.md`;
     const dir = path.join(this.o.home, "reports");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, name), reportMarkdown(w, drafts, direction));
+    writeFileSync(path.join(dir, name), reportMarkdown(w, drafts, direction, this.o.repo));
     this.sql.prepare("DELETE FROM proposals WHERE report = ? AND status = 'proposed'").run(name);
     const ins = this.sql.prepare(`INSERT INTO proposals (id, report, rank, kind, title, why, evidence_json, impact, effort, files_json, slug, status, created_at, notes)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,'proposed',?,'')`);

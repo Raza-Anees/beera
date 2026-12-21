@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { EXAMPLE_IDEA, GameProfile, type Job, type NewJob, type Stage } from "@beera/shared";
 import { runTool } from "../src/stages/video/proc.ts";
-import { brokenFrames, script } from "../src/stages/video/index.ts";
+import { brokenFrames, judgeThumb, parseSignalstats, pickDesign, script, THUMB_DESIGNS } from "../src/stages/video/index.ts";
 import type { StageContext } from "../src/runner.ts";
 import { tempHome } from "./helpers.ts";
 
@@ -132,5 +132,75 @@ describe.skipIf(!python)("mc_world motion logic (Python)", () => {
     const test = path.resolve(import.meta.dirname, "../../../blender/templates/test_mc_world_logic.py");
     const out = execFileSync(python, [test], { encoding: "utf8" });
     expect(out).toContain("all mc_world logic checks passed");
+  });
+});
+
+describe.skipIf(!python)("mc_play game rules (Python)", () => {
+  it("keeps the game's rules on both sites", () => {
+    const test = path.resolve(import.meta.dirname, "../../../blender/templates/test_mc_play_logic.py");
+    const out = execFileSync(python, [test], { encoding: "utf8", timeout: 120_000 });
+    expect(out).toContain("all mc_play logic checks passed");
+  }, 130_000);
+});
+
+describe("mastering keeps sharp clicks under the true-peak limit", () => {
+  const hasFfmpeg = (() => { try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); return true; } catch { return false; } })();
+  it.skipIf(!hasFfmpeg)("dig and break clicks stay under -1 dBTP after AAC encoding", async () => {
+    const { PEAK_GUARD } = await import("../src/stages/video/index.ts");
+    const home = tempHome();
+    const out = path.join(home.dir, "clicks.m4a");
+    // a quiet tone with one-sample full-scale clicks every 0.1 s: the worst case for the AAC encoder
+    const src = "aevalsrc='0.2*sin(2*PI*220*t)+if(lt(mod(n\\,4800)\\,2)\\,0.9*(1-2*mod(n\\,2))\\,0)':s=48000:d=4";
+    const peakAfter = (af: string | null) => {
+      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", src, ...(af ? ["-af", af] : []), "-ar", "48000", "-c:a", "aac", "-b:a", "192k", out]);
+      const r = spawnSync("ffmpeg", ["-nostats", "-i", out, "-af", "loudnorm=print_format=json", "-f", "null", "-"], { encoding: "utf8" });
+      return Number(JSON.parse(r.stderr.match(/\{[^{}]*"input_tp"[^{}]*\}/)![0]).input_tp);
+    };
+    expect(peakAfter(null)).toBeGreaterThan(-1);       // without the guard the clicks go over the limit
+    expect(peakAfter(PEAK_GUARD)).toBeLessThanOrEqual(-1.5);
+    home.cleanup();
+  });
+});
+
+describe("thumbnail checks", () => {
+  // what ffmpeg's signalstats printed for the old dark thumbnail and the new one
+  const old = parseSignalstats("lavfi.signalstats.YLOW=6\nlavfi.signalstats.YAVG=31.48\nlavfi.signalstats.YHIGH=51\nlavfi.signalstats.SATAVG=8.9");
+  const now = parseSignalstats("lavfi.signalstats.YLOW=22\nlavfi.signalstats.YAVG=93.95\nlavfi.signalstats.YHIGH=205\nlavfi.signalstats.SATAVG=37.13");
+  const big = { width: 1920, height: 1080, bytes: 241_243 };
+  const failed = (w: { id: string; ok: boolean }[]) => w.filter((x) => !x.ok).map((x) => x.id);
+
+  it("reads brightness, contrast and colour", () => {
+    expect(now.bright).toBeCloseTo(0.368, 2);
+    expect(now.contrast).toBeCloseTo(0.718, 2);
+    expect(now.colour).toBeCloseTo(0.205, 2);
+  });
+
+  it("warns about a dark, flat picture and passes a bright, clear one", () => {
+    expect(failed(judgeThumb({ ...big, ...old }, undefined))).toEqual(["thumb_bright", "thumb_contrast", "thumb_colour"]);
+    expect(failed(judgeThumb({ ...big, ...now }, { in_frame: 1, clear: 1 }))).toEqual([]);
+  });
+
+  it("holds YouTube's limits and flags a hidden subject", () => {
+    const w = judgeThumb({ width: 1280, height: 719, bytes: 3_000_000, ...now }, { in_frame: 1, clear: 0.5 });
+    expect(failed(w)).toEqual(["thumb_size", "thumb_bytes", "thumb_subject"]);
+    expect(failed(judgeThumb({ width: 640, height: 360, bytes: 50_000, ...now }, undefined, true))).toEqual([]);   // smoke pictures are small on purpose
+  });
+});
+
+describe("thumbnail design", () => {
+  it("is repeatable for one video and differs from the last videos", () => {
+    expect(pickDesign("job-1", [], true)).toEqual(pickDesign("job-1", [], true));
+    const recent = [{ design: "classic", accent: "yellow" }, { design: "sticker", accent: "red" }, { design: "giant", accent: "lime" }];
+    for (let i = 0; i < 40; i++) {
+      const p = pickDesign(`job-${i}`, recent, true);
+      expect(["classic", "sticker", "giant"]).not.toContain(p.design);
+      expect(["yellow", "red"]).not.toContain(p.accent);
+    }
+  });
+
+  it("uses every design over many videos, and the ring only when it knows where the subject is", () => {
+    const seen = new Set(Array.from({ length: 60 }, (_, i) => pickDesign(`v${i}`, [], true).design));
+    expect([...seen].sort()).toEqual([...THUMB_DESIGNS].sort());
+    for (let i = 0; i < 40; i++) expect(pickDesign(`v${i}`, [], false).design).not.toBe("ring");
   });
 });

@@ -273,13 +273,20 @@ export const look: StageFn = async (ctx) => {
  * Two-pass loudness (-14 LUFS, true peak -1.5 dBTP, AAC 48 kHz), and the picture in standard TV range
  * BT.709. Blender's JPEG frames are full range ("yuvj420p"); phones show that too dark or washed out.
  */
+/**
+ * The AAC encoder adds about 3 dB to sharp clicks (the dig and break sounds), so peaks that are fine before
+ * encoding come out over the limit. A limiter at 4x the sample rate (-3 dBFS) catches the peaks between
+ * samples too; measured on "One day house": +1.4 dBTP without it, -2.9 with it, loudness -14.6 LUFS.
+ */
+export const PEAK_GUARD = "aresample=192000,alimiter=limit=0.7:attack=1:release=50:level=disabled,aresample=48000";
+
 async function master(ctx: StageContext, src: string, out: string) {
   const norm = `loudnorm=I=${TARGET_LUFS}:TP=${TRUE_PEAK}:LRA=11`;
   const m1 = parseLoudness((await ffmpeg(ctx, ["-nostats", "-i", src, "-vn", "-af", `${norm}:print_format=json`, "-f", "null", "-"], { capture: true })).out);
   await ffmpeg(ctx, ["-y", "-loglevel", "error", "-i", src,
     "-vf", "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-crf", "16", "-preset", "medium",
     "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-af",
-    `${norm}:measured_I=${m1.lufs}:measured_TP=${m1.true_peak}:measured_LRA=${m1.lra}:measured_thresh=${m1.thresh}:offset=${m1.offset}:linear=true`,
+    `${norm}:measured_I=${m1.lufs}:measured_TP=${m1.true_peak}:measured_LRA=${m1.lra}:measured_thresh=${m1.thresh}:offset=${m1.offset}:linear=true,${PEAK_GUARD}`,
     "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]);
   ctx.log(`loudness: ${m1.lufs} LUFS before mastering, target ${TARGET_LUFS}`);
 }
@@ -353,6 +360,78 @@ export const edit: StageFn = async (ctx) => {
 
 // ---------------------------------------------------------------- 8. quality checks: see qc.ts
 // ---------------------------------------------------------------- 9. thumbnail
+/** What a thumbnail must have to be clicked. YouTube's own limits fail the stage; the rest warn on the Approve screen. */
+export const THUMB = { min_w: 1280, min_h: 720, max_bytes: 2 * 1024 * 1024, bright: [0.22, 0.8], contrast: 0.45, colour: 0.12 } as const;
+
+/** Mean brightness, contrast (the spread between the darkest and brightest tenth) and colour, all 0..1. */
+export function parseSignalstats(text: string) {
+  const get = (k: string) => { const m = text.match(new RegExp(`lavfi\\.signalstats\\.${k}=([\\d.]+)`)); return m ? Number(m[1]) : NaN; };
+  return { bright: get("YAVG") / 255, contrast: (get("YHIGH") - get("YLOW")) / 255, colour: get("SATAVG") / 181 };
+}
+
+export function judgeThumb(m: { width: number; height: number; bytes: number; bright: number; contrast: number; colour: number },
+  subject: { in_frame?: number; clear?: number } | undefined, small = false): Warning[] {
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const out: Warning[] = [
+    { id: "thumb_size", name: "Thumbnail size", ok: small || (m.width >= THUMB.min_w && m.height >= THUMB.min_h),
+      detail: `${m.width}×${m.height} (YouTube needs at least ${THUMB.min_w}×${THUMB.min_h})` },
+    { id: "thumb_bytes", name: "Thumbnail file under 2 MB", ok: m.bytes <= THUMB.max_bytes, detail: `${(m.bytes / 1048576).toFixed(2)} MB` },
+    { id: "thumb_bright", name: "Thumbnail bright enough", ok: m.bright >= THUMB.bright[0] && m.bright <= THUMB.bright[1],
+      detail: `${pct(m.bright)} (between ${pct(THUMB.bright[0])} and ${pct(THUMB.bright[1])}; a dark picture is lost on a phone)` },
+    { id: "thumb_contrast", name: "Thumbnail has contrast", ok: m.contrast >= THUMB.contrast,
+      detail: `${pct(m.contrast)} between dark and bright (needs ${pct(THUMB.contrast)})` },
+    { id: "thumb_colour", name: "Thumbnail has colour", ok: m.colour >= THUMB.colour, detail: `${pct(m.colour)} (needs ${pct(THUMB.colour)})` },
+  ];
+  if (subject && subject.in_frame !== undefined)
+    out.push({ id: "thumb_subject", name: "Subject clear in the thumbnail", ok: (subject.in_frame ?? 0) >= 1 && (subject.clear ?? 0) >= 1,
+      detail: `${pct(subject.in_frame ?? 0)} in the picture, clear of the words; ${pct(subject.clear ?? 0)} not hidden` });
+  return out;
+}
+
+async function thumbChecks(ctx: StageContext, b: { pictures?: { kind: string; angle?: number }[]; tried?: { kind: string; angle: number; in_frame?: number; clear?: number }[] }, small: boolean) {
+  const file = path.join(ctx.dir, "thumbnail.jpg");
+  const probe = await ffmpeg(ctx, ["-i", file, "-vf", "signalstats,metadata=print", "-f", "null", "-"], { capture: true });
+  const size = probe.out.match(/, (\d{2,5})x(\d{2,5})/);
+  const m = { width: size ? Number(size[1]) : 0, height: size ? Number(size[2]) : 0, bytes: statSync(file).size, ...parseSignalstats(probe.out) };
+  const pick = b.pictures?.find((p) => p.kind === "wide");
+  const sub = b.tried?.find((t) => t.kind === "wide" && t.angle === pick?.angle);
+  const checks = judgeThumb(m, sub, small);
+  const hard = checks.filter((c) => !c.ok && (c.id === "thumb_size" || c.id === "thumb_bytes"));
+  if (hard.length) throw new BeeraError("qc_failed", `The thumbnail breaks YouTube's limits: ${hard.map((c) => `${c.name} ${c.detail}`).join("; ")}.`);
+  return checks;
+}
+
+/** Thumbnail designs (remotion/src/Poster.jsx) and their colours. */
+export const THUMB_DESIGNS = ["classic", "sticker", "giant", "ring", "frame"] as const;
+export const THUMB_ACCENTS = ["yellow", "red", "diamond", "lime", "orange"] as const;
+
+/**
+ * A design and colour for this video: not one the last videos used, so the channel page doesn't look the same
+ * all the way down. `key` (the job id) makes the choice repeatable. The ring needs to know where the subject is.
+ */
+export function pickDesign(key: string, recent: { design?: string; accent?: string }[], canRing: boolean) {
+  const h = createHash("sha1").update(key).digest();
+  const designs = THUMB_DESIGNS.filter((d) => canRing || d !== "ring");
+  const freshD = designs.filter((d) => !recent.slice(0, designs.length - 2).some((r) => r.design === d));
+  const freshA = THUMB_ACCENTS.filter((a) => !recent.slice(0, 2).some((r) => r.accent === a));
+  const dl = freshD.length ? freshD : designs, al = freshA.length ? freshA : [...THUMB_ACCENTS];
+  return { design: dl[h[0]! % dl.length]!, accent: al[h[1]! % al.length]! } as { design: (typeof THUMB_DESIGNS)[number]; accent: (typeof THUMB_ACCENTS)[number] };
+}
+
+/** The designs the last finished videos of this game used, newest first. */
+function recentDesigns(ctx: StageContext) {
+  const store = ctx.env.creative;
+  const out: { design?: string; accent?: string }[] = [];
+  for (const e of store ? store.earlierVideos(ctx.job.game_slug, ctx.job.id, 6) : []) {
+    try {
+      const dir = readdirSync(e.folder).find((n) => n.endsWith("-thumbnail"));
+      const f = dir ? path.join(e.folder, dir, "thumb_design.json") : "";
+      if (f && existsSync(f)) out.push(readJson(f) as { design?: string; accent?: string });
+    } catch { /* an earlier video's folder may be gone */ }
+  }
+  return out;
+}
+
 export const thumbnail: StageFn = async (ctx) => {
   const { file, tl } = timelineOf(ctx);
   const prof = profileOf(ctx);
@@ -363,13 +442,22 @@ export const thumbnail: StageFn = async (ctx) => {
       { kind: "tall", res: prof.hero.tall, out: path.join(ctx.dir, "cover_bg.jpg") },
     ],
   }, [0, 0.7]);
+  const subjectAt = Object.fromEntries((b.pictures ?? []).filter((p: { at?: number[] }) => p.at).map((p: { kind: string; at: number[] }) => [p.kind, p.at]));
+  const asked = ctx.input.options?.thumb_design;
+  const pick = pickDesign(ctx.job.id, recentDesigns(ctx), !!subjectAt.wide && !!subjectAt.tall);
+  if (asked) pick.design = asked;
+  writeJson(path.join(ctx.dir, "thumb_design.json"), pick);
+  ctx.log(`design "${pick.design}" in ${pick.accent}`);
   await node(ctx, {
     mode: "stills", public_dir: ctx.dir, timeline: file, safe: ctx.env.settings().safe_zone,
-    files: { thumb_bg: "thumb_bg.jpg", cover_bg: "cover_bg.jpg" }, out: ctx.dir,
+    files: { thumb_bg: "thumb_bg.jpg", cover_bg: "cover_bg.jpg" }, out: ctx.dir, ...pick, subject_at: subjectAt,
   }, [0.7, 1]);
   need(path.join(ctx.dir, "thumbnail.jpg"), "thumbnail.jpg");
   need(path.join(ctx.dir, "cover.jpg"), "cover.jpg");
-  return { thumbnail: "thumbnail.jpg", cover: "cover.jpg", hero_t: tl.hero.t, samples: b.samples,
+  const checks = await thumbChecks(ctx, b, prof === PROFILES.smoke);
+  for (const c of checks) ctx.log(`${c.ok ? "PASS" : "WARN"}  ${c.name.padEnd(32)} ${c.detail}`);
+  writeJson(path.join(ctx.dir, "thumb_checks.json"), checks);
+  return { thumbnail: "thumbnail.jpg", cover: "cover.jpg", hero_t: tl.hero.t, samples: b.samples, pictures: b.pictures, checks, ...pick,
     manifest: manifestPart({ files: ["08-thumbnail/thumbnail.jpg", "08-thumbnail/cover.jpg"] }) };
 };
 
@@ -469,6 +557,8 @@ export const metadata: StageFn = async (ctx) => {
   }
   warnings.push({ id: "thumbnail", name: "Thumbnail unlike earlier ones", ok: near.distance >= GATE.thumb_distance,
     detail: near.title ? `closest: "${near.title}" (${near.distance} of 64 bits differ, needs ${GATE.thumb_distance})` : "no earlier thumbnails" });
+  const tc = path.join(ctx.dirOf("thumbnail"), "thumb_checks.json");
+  if (existsSync(tc)) warnings.push(...(readJson(tc) as Warning[]).filter((w) => w.id !== "thumb_size" && w.id !== "thumb_bytes"));
   for (const w of warnings) ctx.log(`${w.ok ? "PASS" : "WARN"}  ${w.name.padEnd(32)} ${w.detail}`);
 
   const hash = mine.toString(16).padStart(16, "0");

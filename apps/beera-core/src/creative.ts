@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import {
-  ACTIONS, CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
+  ACTIONS, CAMERAS, KINDS, SITE_PARTS, SITES, WORLD_CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
   BEAT_LIMIT, maxWords, minWords, wordCount, type FormatName, type GameProfile, type IdeaRecord,
 } from "@beera/shared";
 import type { Db } from "./db.ts";
@@ -222,9 +222,47 @@ function creative(ctx: StageContext) {
   return { store: need(ctx.env.creative, "The ideas store"), provider: need(ctx.env.llm, "The language model")() };
 }
 
+/** What the ideas writer is told about the kinds of video it may suggest for this format. */
+export function kindsText(format: string) {
+  const long = FORMAT_TIMING[format as keyof typeof FORMAT_TIMING]?.landscape;
+  const which = long
+    ? "This batch is for a long video: write story ideas only (a gameplay site is over in about a minute)."
+    : "Mix the two kinds. When the learnings suggest a kind or a site, follow that for most ideas; otherwise make about a third gameplay.";
+  return `- story (recipe.kind "story"): an animated story the narrator tells; Steve, zombies and creepers act it out in a Minecraft world, filmed by a camera.
+- gameplay (recipe.kind "gameplay", recipe.site required): the game being played, mostly in first person (the hand, the crosshair, the hotbar), by survival rules: real reach, real break times, the right tool for each ore. Only these sites exist, and a gameplay idea shows every part of its site, once each, in this order:
+  - house: ${SITE_PARTS.house.join(" → ")}. A zombie may look in through the window at night.
+  - mine: ${SITE_PARTS.mine.join(" → ")}. No mobs in the mine.
+  Gameplay narration is the player talking ("Day two. I have stone from yesterday..."), and it says honestly what a cut skips ("a few trips to the furnace later").
+${which}`;
+}
+
+/** The shot-list writer's rules for this idea's kind. */
+export function kindRules(kind: (typeof KINDS)[number], site?: (typeof SITES)[number]) {
+  if (kind === "story") return `This is a story video: "template": "mc_world". Never use the first_person camera and never give a shot a "part".`;
+  const s = site ?? "house";
+  return [
+    `This is a gameplay video: "template": "mc_play", "site": "${s}". The player does the site's parts in this order, each once, as the "part" of a shot: ${SITE_PARTS[s].join(", ")}.`,
+    "Most shots use the first_person camera; one or two wide or orbit shots may show the player from outside. A shot with no part shows the player waiting and looking round.",
+    "Give each part enough narration to be done in: at least 8 words for a building or digging part, more for tree, foundation, roof, stairs and deep.",
+    `No rain. ${s === "mine" ? "Only steve in the mine." : "A zombie only at sunset or night."}`,
+  ].join("\n");
+}
+
 /** Rules for a shot list that the schema can't express (the same ones the script stage enforces). */
-export function shotListProblems(idea: Idea, format: string) {
+export function shotListProblems(idea: Idea, format: string, want?: { kind: (typeof KINDS)[number]; site?: (typeof SITES)[number] }) {
   const p: string[] = [];
+  if (want) {
+    const isPlay = idea.template === "mc_play";
+    if (want.kind === "gameplay" && !isPlay) p.push('The idea is gameplay: set "template": "mc_play".');
+    if (want.kind === "story" && isPlay) p.push('The idea is a story: set "template": "mc_world".');
+    if (want.kind === "gameplay" && isPlay) {
+      const site = want.site ?? "house";
+      if (idea.site !== site) p.push(`The idea is set in the ${site}: set "site": "${site}".`);
+      const parts = idea.beats.flatMap((b) => b.shots.map((s) => s.part).filter(Boolean));
+      const order: readonly string[] = SITE_PARTS[site];
+      if (parts.join(",") !== order.join(",")) p.push(`Use every part of the ${site} once, in this order: ${order.join(", ")} (you used: ${parts.join(", ") || "none"}).`);
+    }
+  }
   const ft = FORMAT_TIMING[format as keyof typeof FORMAT_TIMING];
   if (ft) {
     const f = format as FormatName;
@@ -268,7 +306,7 @@ export const ideation: StageFn = async (ctx) => {
     : `beats: 5 to 7 lines of narration (about ${wordsPerBeat} words each), each with what is on screen`;
   const messages = fill(prompt, {
     game_name: game.name, genre: game.genre, bible: bibleText(game), playbook: readPlaybook(ctx.env.repo, game),
-    format, count: String(count), beats_rule: beatsRule,
+    format, count: String(count), beats_rule: beatsRule, kinds: kindsText(format),
     recent: lines(recent.map((v) => `${v.title} (${v.review_status === "none" ? v.status : v.review_status})`)),
     used_titles: lines(store.usedTitles(game.slug).slice(0, 60)),
     rejected: lines(rejected), notes: lines(notes, "none"),
@@ -284,6 +322,8 @@ export const ideation: StageFn = async (ctx) => {
       if (v.ideas.length < Math.min(count, 3)) p.push(`Write ${count} ideas; you wrote ${v.ideas.length}.`);
       v.ideas.forEach((d, i) => {
         if (d.hook.hook_type !== d.recipe.hook_type) p.push(`ideas.${i}: hook.hook_type and recipe.hook_type must be the same.`);
+        if (d.recipe.kind === "gameplay" && !d.recipe.site) p.push(`ideas.${i}: a gameplay idea needs recipe.site (house or mine).`);
+        if (d.recipe.kind === "gameplay" && ft?.landscape) p.push(`ideas.${i}: a long video can't be gameplay yet; write a story.`);
       });
       return p;
     },
@@ -355,9 +395,11 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
     ? `between ${minWords(f)} and ${limit} words of narration in all, in 30 to ${BEAT_LIMIT[f]} beats of 1 to 3 sentences (most beats 15 to 35 words). Group the beats into chapters, one for each beat of the approved idea: the first beat of each chapter gets a label, the chapter's name in capitals.`
     : `at most ${limit} words of narration in all.`;
   const notes = store.recentVideos(game.slug).filter((v) => v.review_notes).map((v) => `${v.title}: ${v.review_notes}`);
+  const want = { kind: rec.draft.recipe.kind ?? "story", site: rec.draft.recipe.site } as const;
   const messages = fill(prompt, {
     game_name: game.name, bible: bibleText(game), idea: rec.draft, format, length_rule: lengthRule,
-    cameras: CAMERAS.join(", "), subjects: SUBJECTS.join(", "), actions: ACTIONS.join(", "), times: TIMES.join(", "),
+    kind_rules: kindRules(want.kind, want.site),
+    cameras: (want.kind === "gameplay" ? CAMERAS : WORLD_CAMERAS).join(", "), subjects: SUBJECTS.join(", "), actions: ACTIONS.join(", "), times: TIMES.join(", "),
     weather: WEATHER.join(", "), moods: MOODS.join(", "), looks: LOOKS.join(", "), sfx: SFX.join(", "),
     notes: lines(notes, "none"), errors: "",
   });
@@ -365,7 +407,7 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   const { value, tries } = await askJson({
     provider, store, budget: ctx.env.settings().llm.monthly_budget_usd, messages, schema: Idea, prompt: prompt.ref,
     job: ctx.job.id, stage: "script", signal: ctx.signal, log: ctx.log, temperature: 0.4,
-    check: (v) => shotListProblems(v, format),
+    check: (v) => shotListProblems(v, format, want),
   });
   writeFileSync(file, JSON.stringify({ idea_id: rec.id, prompt: prompt.ref, model: provider.model, tries, idea: value }, null, 2));
   store.decide(rec.id, "used", null, ctx.job.id);

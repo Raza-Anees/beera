@@ -1,0 +1,32 @@
+{
+  "title": ["DOWN TO", "DIAMONDS"],
+  "subtitle": "survival, one dig",
+  "template": "mc_play",
+  "site": "mine",
+  "mood": "tense",
+  "look": "vivid",
+  "seed": 23,
+  "thumb": ["ONE STAIRCASE", "TO DIAMONDS"],
+  "thumb_beat": 7,
+  "end_card": ["HOW DEEP", "DO YOU DIG?"],
+  "description": "A stone pickaxe, a stack of torches and a staircase straight down. Coal, iron, lava and finally diamonds, with every block mined by the right tool.",
+  "tags": ["minecraft", "minecraft survival", "minecraft mining", "minecraft diamonds", "first person"],
+  "beats": [
+    {"label": "THE DIG", "text": "Stone pickaxe, torches, some cobblestone. Time to go down.",
+     "shots": [{"camera": "first_person", "subject": "steve", "action": "idle", "time": "day", "part": "entrance"}]},
+    {"text": "A staircase, one step at a time. Never dig straight down: you don't know what's under your feet, and you have to climb back up somehow.",
+     "shots": [{"camera": "first_person", "subject": "steve", "action": "idle", "time": "day", "part": "stairs"}]},
+    {"text": "Coal, right in the wall. That's more torches later.",
+     "shots": [{"camera": "first_person", "subject": "steve", "action": "idle", "time": "day", "part": "coal"}]},
+    {"text": "It gets dark fast down here, so one more step, and a torch on the wall. Then keep going.",
+     "shots": [{"camera": "first_person", "subject": "steve", "action": "idle", "time": "day", "part": "torch"}]},
+    {"label": "IRON", "text": "Iron ore. Stone pickaxe is just enough for this one.",
+     "shots": [{"camera": "first_person", "subject": "steve", "action": "idle", "time": "day", "part": "iron"}]},
+    {"label": "DEEP", "text": "A few trips to the furnace later, I've got an iron pickaxe, and I'm deep. Deepslate is slow to mine, even with iron.",
+     "shots": [{"camera": "first_person", "subject": "steve", "action": "idle", "time": "night", "part": "deep"}]},
+    {"text": "Hear that? That's lava. Break one block too many and wall it off, quickly.",
+     "shots": [{"camera": "first_person", "subject": "steve", "action": "idle", "time": "night", "part": "lava"}]},
+    {"label": "DIAMONDS", "text": "And there they are. Diamonds. Iron pickaxe or better, or you get nothing. One, two, three.",
+     "shots": [{"camera": "first_person", "subject": "steve", "action": "idle", "time": "night", "part": "diamonds"}]}
+  ]
+}

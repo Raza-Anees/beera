@@ -6,6 +6,10 @@ Control centre for the game-video pipeline. The full plan is in [docs/BUILD_SPEC
 The new **Plan** screen shows the daily plan. When you turn it on, Beera turns approved ideas into each game's videos
 for the day, and renders them at night (01:00-09:00) unless you press Render now. When ideas run low she writes new ones.
 She backs up the database every day, and cleans old renders when you turn that on ([docs/PHASE8.md](docs/PHASE8.md)).
+She can also make **gameplay** videos: first person with the hand, hotbar and hearts, building a house or mining
+down to diamonds by the game’s own rules ([docs/GAMEPLAY.md](docs/GAMEPLAY.md)).
+Every morning she writes a note on yesterday, and every Monday a review. Each fix comes as an instruction you can paste to Claude
+([docs/GETTING-BETTER.md](docs/GETTING-BETTER.md)). Setting up the gaming PC: [docs/GAMING-PC.md](docs/GAMING-PC.md).
 
 **Phase 7.** Every Monday Beera reviews the week before and proposes changes to herself, each
 with its numbers. An approved proposal gets its own branch, where the tests and a smoke video check it.

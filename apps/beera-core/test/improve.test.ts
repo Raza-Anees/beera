@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { EXAMPLE_IDEA } from "@beera/shared";
-import { Improver, proposalsFrom, reportMarkdown, weekStart, type Week } from "../src/improve.ts";
+import { Improver, dailyMarkdown, instructionFor, proposalsFrom, reportMarkdown, weekStart, type Week } from "../src/improve.ts";
 import { openDb } from "../src/db.ts";
 import { tempHome } from "./helpers.ts";
 
@@ -169,6 +169,45 @@ describe("an approved proposal gets its own branch, and is never merged", () => 
     } finally {
       db.$client.close();
       home.cleanup();
+    }
+  });
+});
+
+describe("daily notes and instructions for Claude", () => {
+  it("writes each proposal as an instruction you can paste to Claude, with the rules", () => {
+    const p = proposalsFrom(week())[0]!;
+    const t = instructionFor(p, "C:/beera");
+    expect(t).toMatch(/^In my Beera project \(C:\/beera\), please: /);
+    expect(t).toContain(`Why: ${p.why}`);
+    expect(t).toMatch(/ask me before deleting files, rewriting my own tools, changing Git history, publishing anything, or adding anything that costs money/);
+    expect(t).toMatch(/don't merge or push without asking me/);
+    const r = reportMarkdown(week(), [p], null, "C:/beera");
+    expect(r).toContain("Give this to Claude:");
+    expect(r).toContain("   ```text");
+  });
+  it("makes the morning note short, with at most 3 fixes", () => {
+    const d = dailyMarkdown(week(), proposalsFrom(week()), "2026-12-20");
+    expect(d).toMatch(/^# Daily note, 2026-12-20/);
+    expect(d).toContain("Slowest stage: render, 15 min");
+    expect(d).toContain("You said: the zombie walks through the wall");
+    expect((d.match(/Give this to Claude:/g) ?? []).length).toBeLessThanOrEqual(3);
+    const quiet = week({ jobs: { total: 0, done: 0, failed: 0, cancelled: 0, by_kind: {} }, stages: [], errors: [], analytics: {} });
+    expect(dailyMarkdown(quiet, [], "2026-12-20")).toContain("Nothing ran yesterday.");
+  });
+  it("writes yesterday's note once from 09:00, and lists it with the weekly reviews", () => {
+    const home = tempHome();
+    const db = openDb(path.join(home.dir, "beera.db"));
+    const imp = new Improver({ db, home: home.dir, repo: "C:/beera", learning: null, coder: () => "" });
+    try {
+      expect(imp.dailyDue(new Date(2026, 11, 21, 8, 30))).toBe(false);                // before 09:00
+      expect(imp.dailyDue(new Date(2026, 11, 21, 9, 5))).toBe(true);
+      const r = imp.daily(new Date(2026, 11, 21, 9, 5));
+      expect(r.report).toBe("daily-2026-12-20.md");
+      expect(readFileSync(r.file, "utf8")).toMatch(/^# Daily note, 2026-12-20/);
+      expect(imp.dailyDue(new Date(2026, 11, 21, 15, 0))).toBe(false);               // written already
+      expect(imp.reports().map((x) => x.report)).toContain("daily-2026-12-20.md");
+    } finally {
+      db.$client.close();
     }
   });
 });

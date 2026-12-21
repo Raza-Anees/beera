@@ -14,7 +14,9 @@ export const ideaText = (d: IdeaDraft) =>
   [d.title_lines.join(" "), d.hook.text, d.premise, ...d.beats.map((b) => b.text)].join("\n");
 
 export function recipeChanges(a: Recipe, b: Recipe) {
-  return RECIPE_KEYS.filter((k) => k !== "caption_style" && norm(String(a[k])) !== norm(String(b[k])));
+  // recipes from before gameplay have no kind: they were stories
+  const val = (r: Recipe, k: keyof Recipe) => String(r[k] ?? (k === "kind" ? "story" : ""));
+  return RECIPE_KEYS.filter((k) => k !== "caption_style" && norm(val(a, k)) !== norm(val(b, k)));
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();

@@ -1,0 +1,11 @@
+# Python packages for Beera's voice, word timing, sound and QC steps (Python 3.12).
+# Install PyTorch first, CPU build (the voice runs well on the CPU):
+#   pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+# kokoro 0.9.4 does not work with newer PyTorch releases, so keep these pins.
+torch==2.8.0
+kokoro==0.9.4
+misaki==0.9.4
+faster-whisper==1.2.1
+ctranslate2==4.9.3
+soundfile
+numpy

@@ -56,8 +56,9 @@ export const Settings = z.object({
   // there. A coding agent may cost money, so it stays off unless you set it.
   improve: z.object({
     weekly: z.boolean().default(true),
+    daily: z.boolean().default(true),      // a short note on yesterday, every morning from 09:00
     coder: z.string().default(""),
-  }).default({ weekly: true, coder: "" }),
+  }).default({ weekly: true, daily: true, coder: "" }),
   // Phase 8: the daily plan. auto off: nothing is made on its own; turn it on (on the gaming PC) to have Beera
   // turn approved ideas into videos every day, as the game profiles' schedule asks, and write ideas ahead
   plan: z.object({

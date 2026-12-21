@@ -14,10 +14,10 @@ export const PROFILES = {
     hero: { wide: [640, 360], tall: [360, 640], samples: 2 }, editScale: 0.25 },
   // the manual flow's test profile: EEVEE, any graphics chip (about 2 s a frame on this PC)
   test: { render: { engine: "EEVEE", device: "GPU", res: [720, 1280], samples: 6, fps: 30 }, preview: [270, 480],
-    hero: { wide: [1280, 720], tall: [1080, 1920], samples: 32 }, editScale: 1 },
+    hero: { wide: [1920, 1080], tall: [1080, 1920], samples: 32 }, editScale: 1 },
   // the gaming PC: Cycles on the GPU at full size
   final: { render: { engine: "CYCLES", device: "GPU", res: [1080, 1920], samples: 96, fps: 30 }, preview: [270, 480],
-    hero: { wide: [1280, 720], tall: [1080, 1920], samples: 160 }, editScale: 1 },
+    hero: { wide: [1920, 1080], tall: [1080, 1920], samples: 160 }, editScale: 1 },
 } as const;
 export type Profile = (typeof PROFILES)[keyof typeof PROFILES];
 

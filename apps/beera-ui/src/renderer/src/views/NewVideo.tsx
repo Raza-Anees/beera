@@ -3,9 +3,11 @@ import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Clapperboard, Plus, Trash2, Braces, RotateCcw } from "lucide-react";
 import {
-  ACTIONS, CAMERAS, CAMERA_LABEL, EXAMPLE_IDEA, FORMAT_TIMING, Idea, LOOKS, MOODS, SFX, SUBJECTS, TIMES, WEATHER,
-  maxWords, minWords, wordCount, type IdeaInput, type Job,
+  ACTIONS, CAMERAS, WORLD_CAMERAS, CAMERA_LABEL, EXAMPLE_IDEA, FORMAT_TIMING, Idea, LOOKS, MOODS, PART_LABEL, SFX, SITE_PARTS,
+  SITES, SUBJECTS, TIMES, WEATHER, maxWords, minWords, wordCount, type IdeaInput, type Job,
 } from "@beera/shared";
+import houseIdea from "../../../../../../scripts/ideas/one-day-house.json";
+import mineIdea from "../../../../../../scripts/ideas/down-to-diamonds.json";
 import { api, ApiError, queryClient } from "../lib/api";
 import type { GameEntry } from "./Games";
 import { Button, ErrorBox, Field, Input, Select, Textarea, cn } from "../components/ui";
@@ -15,6 +17,36 @@ type Shot = NonNullable<Beat["shots"]>[number];
 type Cue = NonNullable<Beat["sfx"]>[number];
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+type Site = (typeof SITES)[number];
+const PLAY_EXAMPLE: Record<Site, IdeaInput> = { house: houseIdea as IdeaInput, mine: mineIdea as IdeaInput };
+const SITE_LABEL: Record<Site, string> = { house: "Build a house (survival)", mine: "Mine down to diamonds" };
+
+/** Story -> gameplay: the site's parts go on the first beats in order, the player's view, no rain (not drawn yet). */
+function toGameplay(idea: IdeaInput, site: Site): IdeaInput {
+  const order = SITE_PARTS[site];
+  return {
+    ...idea, template: "mc_play", site,
+    beats: (idea.beats ?? []).map((b, i) => ({
+      ...b,
+      shots: (b.shots ?? [{}]).map((s, k) => ({
+        ...s, weather: "clear", lapse: false, part: k === 0 ? order[i] : undefined,
+        camera: k === 0 ? "first_person" : s.camera,
+        subject: site === "mine" && (s.subject === "zombie" || s.subject === "creeper") ? "steve" : s.subject,
+      })),
+    })),
+  };
+}
+
+/** Gameplay -> story: no parts, and no player's view (mc_world has no player). */
+function toStory(idea: IdeaInput): IdeaInput {
+  const { site: _site, ...rest } = idea;
+  return {
+    ...rest, template: "mc_world",
+    beats: (idea.beats ?? []).map((b) => ({
+      ...b, shots: (b.shots ?? [{}]).map(({ part: _p, ...s }) => ({ ...s, camera: s.camera === "first_person" ? "orbit" : s.camera })),
+    })),
+  };
+}
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 const PROFILE_HELP: Record<string, string> = {
   test: "EEVEE 720x1280, works on any graphics chip (about 30 min of rendering on this PC)",
@@ -26,13 +58,22 @@ function Opts({ values, label }: { values: readonly string[]; label?: Record<str
   return <>{values.map((v) => <option key={v} value={v}>{label?.[v] ?? v.replace(/_/g, " ")}</option>)}</>;
 }
 
-function ShotRow({ shot, first, onChange, onRemove }: { shot: Shot; first: boolean; onChange: (s: Shot) => void; onRemove?: () => void }) {
+function ShotRow({ shot, first, site, onChange, onRemove }: { shot: Shot; first: boolean; site?: Site; onChange: (s: Shot) => void; onRemove?: () => void }) {
   const set = (k: keyof Shot, v: unknown) => onChange({ ...shot, [k]: v });
+  const play = !!site;
   return (
-    <div className="grid grid-cols-[1.3fr_1fr_1fr_1fr_0.9fr_auto_1.1fr_auto] gap-2 items-end">
+    <div className={cn("grid gap-2 items-end", play ? "grid-cols-[1.3fr_1.5fr_1fr_1fr_1fr_1.1fr_auto]" : "grid-cols-[1.3fr_1fr_1fr_1fr_0.9fr_auto_1.1fr_auto]")}>
       <Field label={first ? "Camera" : "Then camera"}>
-        <Select value={shot.camera ?? "orbit"} onChange={(e) => set("camera", e.target.value)}><Opts values={CAMERAS} label={CAMERA_LABEL} /></Select>
+        <Select value={shot.camera ?? "orbit"} onChange={(e) => set("camera", e.target.value)}><Opts values={play ? CAMERAS : WORLD_CAMERAS} label={CAMERA_LABEL} /></Select>
       </Field>
+      {play && (
+        <Field label="The player">
+          <Select value={shot.part ?? ""} onChange={(e) => set("part", e.target.value || undefined)}>
+            <option value="">waits, looks round</option>
+            <Opts values={SITE_PARTS[site]} label={PART_LABEL} />
+          </Select>
+        </Field>
+      )}
       <Field label="Who">
         <Select value={shot.subject ?? "steve"} onChange={(e) => set("subject", e.target.value)}><Opts values={SUBJECTS} /></Select>
       </Field>
@@ -42,12 +83,16 @@ function ShotRow({ shot, first, onChange, onRemove }: { shot: Shot; first: boole
       <Field label="Time">
         <Select value={shot.time ?? "day"} onChange={(e) => set("time", e.target.value)}><Opts values={TIMES} /></Select>
       </Field>
-      <Field label="Weather">
-        <Select value={shot.weather ?? "clear"} onChange={(e) => set("weather", e.target.value)}><Opts values={WEATHER} /></Select>
-      </Field>
-      <label className="flex items-center gap-1.5 text-[12px] text-dim pb-2" title="Time passes quickly during this shot to reach its time of day">
-        <input type="checkbox" checked={!!shot.lapse} onChange={(e) => set("lapse", e.target.checked)} /> time-lapse
-      </label>
+      {!play && (
+        <>
+          <Field label="Weather">
+            <Select value={shot.weather ?? "clear"} onChange={(e) => set("weather", e.target.value)}><Opts values={WEATHER} /></Select>
+          </Field>
+          <label className="flex items-center gap-1.5 text-[12px] text-dim pb-2" title="Time passes quickly during this shot to reach its time of day">
+            <input type="checkbox" checked={!!shot.lapse} onChange={(e) => set("lapse", e.target.checked)} /> time-lapse
+          </label>
+        </>
+      )}
       {first ? <span /> : (
         <Field label="Starts on the word">
           <Input value={shot.at ?? ""} placeholder="a word from the line" onChange={(e) => set("at", e.target.value || undefined)} />
@@ -58,7 +103,7 @@ function ShotRow({ shot, first, onChange, onRemove }: { shot: Shot; first: boole
   );
 }
 
-function BeatCard({ i, beat, onChange, onRemove, problems }: { i: number; beat: Beat; onChange: (b: Beat) => void; onRemove: () => void; problems: string[] }) {
+function BeatCard({ i, beat, site, onChange, onRemove, problems }: { i: number; beat: Beat; site?: Site; onChange: (b: Beat) => void; onRemove: () => void; problems: string[] }) {
   const shots = beat.shots ?? [{}];
   const sfx = beat.sfx ?? [];
   const setShot = (k: number, s: Shot) => onChange({ ...beat, shots: shots.map((x, j) => (j === k ? s : x)) });
@@ -81,12 +126,12 @@ function BeatCard({ i, beat, onChange, onRemove, problems }: { i: number; beat: 
         </Field>
       </div>
       {shots.map((s, k) => (
-        <ShotRow key={k} shot={s} first={k === 0} onChange={(x) => setShot(k, x)}
+        <ShotRow key={k} shot={s} first={k === 0} site={site} onChange={(x) => setShot(k, x)}
           onRemove={k > 0 ? () => onChange({ ...beat, shots: shots.filter((_, j) => j !== k) }) : undefined} />
       ))}
       <div className="flex flex-wrap items-center gap-2">
         {shots.length < 3 && (
-          <Button size="sm" variant="ghost" onClick={() => onChange({ ...beat, shots: [...shots, { ...shots[shots.length - 1], at: "" }] })}>
+          <Button size="sm" variant="ghost" onClick={() => onChange({ ...beat, shots: [...shots, { ...shots[shots.length - 1], part: undefined, at: "" }] })}>
             <Plus size={13} /> Cut to another shot
           </Button>
         )}
@@ -124,6 +169,17 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
   const [jsonError, setJsonError] = useState("");
   const beats = idea.beats ?? [];
   const set = (patch: Partial<IdeaInput>) => setIdea({ ...idea, ...patch });
+  const play = idea.template === "mc_play";
+  const site: Site = (idea.site as Site | undefined) ?? "house";
+  // an example nobody has changed is swapped for the other kind's example; your own idea is converted
+  const same = (a: IdeaInput, b: IdeaInput) => JSON.stringify(a) === JSON.stringify(b);
+  const untouched = same(idea, EXAMPLE_IDEA) || SITES.some((s) => same(idea, PLAY_EXAMPLE[s]));
+  const choose = (kind: "story" | "play", where: Site = site) => {
+    if (untouched) {
+      setIdea(clone(kind === "play" ? PLAY_EXAMPLE[where] : EXAMPLE_IDEA));
+      if (kind === "play" && formats.includes("short_60")) setFormat("short_60");
+    } else setIdea(kind === "play" ? toGameplay(idea, where) : toStory(idea));
+  };
 
   const check = useMemo(() => Idea.safeParse(idea), [idea]);
   const issues = check.success ? [] : check.error.issues;
@@ -146,12 +202,34 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-[1.2fr_1fr_1.4fr_0.7fr] gap-3">
+      <div className="flex gap-2" role="tablist" aria-label="Kind of video">
+        {([["story", "Story", "Steve in a story the narrator tells"], ["play", "Gameplay", "First person: building, mining, by the game's rules"]] as const).map(([k, name, help]) => {
+          const on = (k === "play") === play;
+          return (
+            <button key={k} role="tab" aria-selected={on} title={help}
+              className={cn("rounded-full border px-4 py-1.5 text-[13px] transition-colors", on ? "border-accent bg-brand text-accent-ink font-semibold" : "border-line-2 text-muted hover:text-text")}
+              onClick={() => { if (!on) choose(k); }}>
+              {name}
+            </button>
+          );
+        })}
+        {play && (
+          <span className="self-center text-[12px] text-dim">
+            Parts go in the game's order. If one can't be done in its beat, the scene stage stops and says which beat needs more words.
+          </span>
+        )}
+      </div>
+      <div className={cn("grid gap-3", play ? "grid-cols-[1.2fr_1.2fr_1fr_1.4fr_0.7fr]" : "grid-cols-[1.2fr_1fr_1.4fr_0.7fr]")}>
         <Field label="Game">
           <Select value={chosen} onChange={(e) => setGame(e.target.value)}>
             {usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}
           </Select>
         </Field>
+        {play && (
+          <Field label="Where" hint={SITE_PARTS[site].join(" → ")}>
+            <Select value={site} onChange={(e) => choose("play", e.target.value as Site)}><Opts values={SITES} label={SITE_LABEL} /></Select>
+          </Field>
+        )}
         <Field label="Format">
           <Select value={fmt} onChange={(e) => setFormat(e.target.value as typeof format)}>
             {formats.map((f) => <option key={f} value={f}>{f === "short_30" ? "Short, 25-35 s" : f === "short_60" ? "Short, 45-60 s" : "Long, 5-10 min (wide)"}</option>)}
@@ -206,12 +284,12 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
 
           <div className="space-y-2">
             {beats.map((b, i) => (
-              <BeatCard key={i} i={i} beat={b} problems={beatProblems(i)}
+              <BeatCard key={i} i={i} beat={b} site={play ? site : undefined} problems={beatProblems(i)}
                 onChange={(nb) => set({ beats: beats.map((x, j) => (j === i ? nb : x)) })}
                 onRemove={() => set({ beats: beats.filter((_, j) => j !== i) })} />
             ))}
             {beats.length < 16 && (
-              <Button size="sm" variant="ghost" onClick={() => set({ beats: [...beats, { text: "", shots: [clone(beats[beats.length - 1]?.shots?.[0] ?? {})] }] })}>
+              <Button size="sm" variant="ghost" onClick={() => set({ beats: [...beats, { text: "", shots: [{ ...clone(beats[beats.length - 1]?.shots?.[0] ?? {}), part: undefined }] }] })}>
                 <Plus size={13} /> Add a beat
               </Button>
             )}
@@ -263,7 +341,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
         </label>
         <span className="ml-auto" />
         <Button size="sm" variant="ghost" onClick={() => setJson(JSON.stringify(idea, null, 2))}><Braces size={13} /> Edit as JSON</Button>
-        <Button size="sm" variant="ghost" onClick={() => setIdea(clone(EXAMPLE_IDEA))}><RotateCcw size={13} /> Example idea</Button>
+        <Button size="sm" variant="ghost" onClick={() => setIdea(clone(play ? PLAY_EXAMPLE[site] : EXAMPLE_IDEA))}><RotateCcw size={13} /> Example idea</Button>
       </div>
       {start.error && <ErrorBox error={(start.error as ApiError).error ?? start.error} />}
       {start.isSuccess && <div className="text-[13px] text-accent-soft">On it. The job is in Recent videos below; the render is the long part.</div>}

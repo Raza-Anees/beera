@@ -1,8 +1,8 @@
 ---
 id: script
-version: 2
+version: 3
 purpose: Stage 3. Turn one approved idea into the machine-readable shot list that the later stages follow exactly.
-variables: game_name, bible, idea, format, length_rule, cameras, subjects, actions, times, weather, moods, looks, sfx, notes, errors
+variables: game_name, bible, idea, format, length_rule, kind_rules, cameras, subjects, actions, times, weather, moods, looks, sfx, notes, errors
 ---
 # system
 You turn a video idea into a precise shot list for an automated Blender pipeline about {{game_name}}.
@@ -21,6 +21,8 @@ Allowed values:
 - mood (music): {{moods}}
 - look (colour grade): {{looks}}
 - sfx type: {{sfx}}
+
+{{kind_rules}}
 
 Retention rules: the hook lands in the first 2 seconds with a visual and words; a promise or question
 in the first 3 seconds that the end pays off; something changes every 2 to 4 seconds (a cut, a camera

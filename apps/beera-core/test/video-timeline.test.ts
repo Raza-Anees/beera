@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { EXAMPLE_IDEA, Idea, maxWords, minWords, wordCount } from "@beera/shared";
 import { buildTimeline, safeZoneProblems, toSrt, wordTime, type VoiceResult } from "../src/stages/video/timeline.ts";
 // @ts-expect-error plain JavaScript shared with the Remotion project
@@ -130,5 +132,46 @@ describe("safe zones", () => {
     const L = layout(1080, 1920);
     const boxes = [...textBoxes(L), ["caption", 70, 1500, 1010, 1700]];
     expect(safeZoneProblems(L, boxes as never)).toHaveLength(1);
+  });
+});
+
+describe("mc_play ideas (gameplay)", () => {
+  const read = (f: string) => JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../scripts/ideas", f), "utf8"));
+  const play = (beats: { part?: string; camera?: string; subject?: string; time?: string; weather?: string }[], site = "house") => ({
+    ...structuredClone(EXAMPLE_IDEA), template: "mc_play", site, thumb_beat: 0,
+    beats: beats.map((s) => ({ text: "A short line for this beat of the story.", shots: [{ camera: "first_person", subject: "steve", action: "idle", time: "day", ...s }] })),
+  });
+  it("accepts the two gameplay shorts", () => {
+    for (const f of ["one-day-house.json", "down-to-diamonds.json"]) expect(Idea.safeParse(read(f)).success, f).toBe(true);
+  });
+  it("keeps first person and parts to mc_play", () => {
+    const world = { ...structuredClone(EXAMPLE_IDEA) } as any;
+    world.beats[0].shots[0].camera = "first_person";
+    expect(Idea.safeParse(world).success).toBe(false);
+    world.beats[0].shots[0].camera = "orbit";
+    world.beats[0].shots[0].part = "walls";
+    expect(Idea.safeParse(world).success).toBe(false);
+  });
+  it("wants a site's parts in the game's order, each once", () => {
+    expect(Idea.safeParse(play([{ part: "tree" }, { part: "table" }, { part: "foundation" }])).success).toBe(true);
+    expect(Idea.safeParse(play([{ part: "walls" }, { part: "foundation" }])).success).toBe(false);   // walls need a floor first
+    expect(Idea.safeParse(play([{ part: "tree" }, { part: "tree" }])).success).toBe(false);
+    expect(Idea.safeParse(play([{ part: "coal" }])).success).toBe(false);                          // coal is the mine's
+    expect(Idea.safeParse(play([{ part: "stairs" }, { part: "coal" }], "mine")).success).toBe(true);
+  });
+  it("brings zombies out only when it is dark", () => {
+    expect(Idea.safeParse(play([{}, { subject: "zombie", time: "day" }])).success).toBe(false);
+    expect(Idea.safeParse(play([{}, { subject: "zombie", time: "night" }])).success).toBe(true);
+  });
+  it("has no rain in gameplay (the scene does not draw it)", () => {
+    expect(Idea.safeParse(play([{}, { weather: "rain" }])).success).toBe(false);
+  });
+  it("passes the site and each shot's part to the renderer", () => {
+    const idea = Idea.parse(read("down-to-diamonds.json"));
+    const words = idea.beats.flatMap((b, si) => b.text.split(" ").map((text, k) => ({ text, start: si * 6 + k * 0.3, end: si * 6 + k * 0.3 + 0.25, si })));
+    const voice = { duration: 50, words, sentences: idea.beats.map((b, i) => ({ text: b.text, start: i * 6, end: i * 6 + 5.5 })), check: null } as any;
+    const tl = buildTimeline(idea, "short_60", voice);
+    expect(tl.site).toBe("mine");
+    expect(tl.shots.map((s) => s.part)).toEqual(["entrance", "stairs", "coal", "torch", "iron", "deep", "lava", "diamonds"]);
   });
 });

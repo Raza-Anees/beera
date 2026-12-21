@@ -210,10 +210,15 @@ export function createServer(core: Core, token: string) {
       coder: core.settings().improve.coder,
     })],
     ["GET", /^\/api\/proposals\/([\w.-]+)\/diff$/, (m) => ({ patch: core.improver.get(m[1]!)?.check?.diff.patch ?? "" })],
-    ["GET", /^\/api\/reports\/(weekly-\d{4}-\d{2}-\d{2}\.md)$/, (m) => {
+    ["GET", /^\/api\/reports\/((?:weekly|daily)-\d{4}-\d{2}-\d{2}\.md)$/, (m) => {
       const f = path.join(core.p.home, "reports", m[1]!);
       if (!existsSync(f)) throw new BeeraError("bad_input", "No such report.");
       return { name: m[1], file: f, text: readFileSync(f, "utf8") };
+    }],
+    ["POST", /^\/api\/reports\/daily$/, () => {
+      const r = core.improver.daily();
+      audit(core.db, "user", "daily.note", { report: r.report });
+      return { report: r.report, file: r.file };
     }],
     ["POST", /^\/api\/proposals\/review$/, async () => {
       const r = (await core.weekly(true))!;

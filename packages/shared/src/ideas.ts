@@ -3,12 +3,25 @@
 // Idea shot list (idea.ts) that the later stages follow exactly.
 import { z } from "zod";
 import { Format } from "./game.ts";
+import { SITES } from "./idea.ts";
 
 export const STRUCTURES = ["story", "challenge", "countdown", "before_after", "journey", "loop", "ranking", "build"] as const;
 export const HOOK_TYPES = ["danger_reveal", "impossible_build", "countdown", "question", "before_after", "cold_open", "pov", "fail"] as const;
+// what kind of video: a story the narrator tells (mc_world), or the game being played (mc_play)
+export const KINDS = ["story", "gameplay"] as const;
+// how much of a video is the player's own view (worked out from the shot list, for the learning loop)
+export const VIEWS = ["first_person", "mixed", "third_person"] as const;
+export function viewOf(shots: { start: number; end: number; camera: string }[]): (typeof VIEWS)[number] {
+  const all = shots.reduce((n, s) => n + Math.max(0, s.end - s.start), 0);
+  const fp = shots.filter((s) => s.camera === "first_person").reduce((n, s) => n + Math.max(0, s.end - s.start), 0);
+  const share = all > 0 ? fp / all : 0;
+  return share >= 0.6 ? "first_person" : share > 0.15 ? "mixed" : "third_person";
+}
 
 // BUILD_SPEC.md section 5: the recipe. The gate compares these between videos.
 export const Recipe = z.object({
+  kind: z.enum(KINDS).optional(),             // missing: a story (every recipe from before gameplay)
+  site: z.enum(SITES).optional(),             // gameplay only: house or mine
   hook_type: z.enum(HOOK_TYPES),
   structure: z.enum(STRUCTURES),
   opening_shot: z.string().min(2).max(80),

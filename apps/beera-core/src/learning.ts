@@ -2,7 +2,7 @@
 // screen when, how it scored against the channel, and the learnings file the next ideas batch reads.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { FORMAT_TIMING, HOOK_TYPES, MOODS, STRUCTURES, type Job } from "@beera/shared";
+import { FORMAT_TIMING, HOOK_TYPES, KINDS, MOODS, SITES, STRUCTURES, VIEWS, viewOf, type Job } from "@beera/shared";
 import { BeeraError } from "./errors.ts";
 import type { Queue } from "./queue.ts";
 import type { CreativeStore } from "./creative.ts";
@@ -53,10 +53,17 @@ export class Learning {
     if (idea) {
       const r = idea.draft.recipe;
       Object.assign(out, { hook_type: r.hook_type, pacing: r.pacing, structure: r.structure, music_mood: r.music_mood, thumbnail_style: r.thumbnail_style });
-    } else {
-      const f = path.join(job.folder, "01-script", "idea.json");
-      if (existsSync(f)) out.music_mood = readJson(f).mood;
     }
+    // what the video really was, from its shot list: story or gameplay, where, and whose view
+    const f = path.join(job.folder, "01-script", "idea.json");
+    if (existsSync(f)) {
+      const made = readJson(f);
+      if (!idea) out.music_mood = made.mood;
+      out.kind = made.template === "mc_play" ? "gameplay" : "story";
+      if (out.kind === "gameplay") out.site = made.site ?? "house";
+    }
+    const tl = this.timeline(job);
+    if (tl?.shots?.length) out.view = viewOf(tl.shots);
     return out;
   }
 
@@ -108,6 +115,7 @@ export class Learning {
     const videos = this.metrics.jobsWithNumbers(game, platform).map((id) => this.analyse(id, platform));
     const scored: Scoredrecipe[] = videos.filter((v) => v.score !== null).map((v) => ({ recipe: v.recipe, score: v.score! }));
     const options: Partial<Record<Dimension, readonly string[]>> = {
+      kind: KINDS, site: SITES, view: VIEWS,
       hook_type: HOOK_TYPES, structure: STRUCTURES, pacing: ["calm", "steady", "fast"], music_mood: MOODS, // only the lengths the pipeline can make
       length: Object.entries(FORMAT_TIMING).filter(([, t]) => t).map(([f]) => f),
     };

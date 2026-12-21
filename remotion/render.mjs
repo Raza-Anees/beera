@@ -9,6 +9,7 @@
 //   files       {video, narration, music, sfx, thumb_bg, cover_bg, preview} names inside public_dir
 //   safe        safe-zone fractions (layout.js)
 //   out         output file (video) or folder (stills / frames)
+//   design, accent, subject_at   stills only: the thumbnail design, its colour, and the subject's place in each picture
 //   concurrency how many frames at once
 //   composition "Short" (1080x1920, the default) or "Long" (1920x1080)
 // Talks back with @@PROGRESS / @@RESULT / @@ERROR lines like the Python steps.
@@ -76,7 +77,8 @@ async function main() {
   const made = [];
   for (const [id, bg, name, tall] of [["Thumb", "thumb_bg", "thumbnail.jpg", false], ["Cover", "cover_bg", "cover.jpg", true]]) {
     if (!job.files[bg] || !fs.existsSync(path.join(job.public_dir, job.files[bg]))) throw new Error(`${bg} picture is missing`);
-    const p = { ...props, tall };
+    // the design and colour the thumbnail stage picked, and where the subject is in each picture (for the ring)
+    const p = { ...props, tall, design: job.design ?? "classic", accent: job.accent ?? "yellow", at: job.subject_at?.[tall ? "tall" : "wide"] ?? null };
     const composition = await selectComposition({ serveUrl, id, inputProps: p });
     await renderStill({ composition, serveUrl, inputProps: p, output: path.join(job.out, name), imageFormat: "jpeg", jpegQuality: 92 });
     made.push({ file: name, width: composition.width, height: composition.height });

@@ -127,15 +127,18 @@ export function Proposals() {
   const text = useQuery({ queryKey: ["proposals", "report", report], enabled: !!report && showReport,
     queryFn: () => api<{ text: string; file: string }>("GET", `/api/reports/${report}`) });
   const review = useMutation({ mutationFn: () => api<{ report: string; proposals: number }>("POST", "/api/proposals/review"), onSuccess: (r) => { setPick(r.report); invalidate(); } });
+  const note = useMutation({ mutationFn: () => api<{ report: string }>("POST", "/api/reports/daily"), onSuccess: (r) => { setPick(r.report); setShowReport(true); invalidate(); } });
+  const isDaily = report.startsWith("daily-");
   const list = (q.data?.proposals ?? []).filter((p) => p.report === report);
   return (
     <div className="px-8 pb-10 pt-1 max-w-[1100px] space-y-5">
       <Card className="p-5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto text-[12.5px] text-muted max-w-[640px]">
-            Every Monday from 09:00 I look back at last week: quality-check failures, re-runs, render times, errors, your rejections and the viewer numbers,
-            and write what to change. You approve; the change gets its own branch. I never merge it.
+            Every morning from 09:00 I write a short note on yesterday, and every Monday I look back at the whole week: quality-check failures, re-runs,
+            render times, errors, your rejections and the viewer numbers. Each fix comes with an instruction you can paste to Claude. You approve; I never merge.
           </div>
+          <Button variant="ghost" disabled={note.isPending} onClick={() => note.mutate()}><FileText size={14} /> Yesterday's note</Button>
           <Button variant="secondary" disabled={review.isPending} onClick={() => review.mutate()}><RefreshCw size={14} className={review.isPending ? "animate-spin" : ""} /> Review last week now</Button>
         </div>
         {reports.length > 0 && (
@@ -143,7 +146,7 @@ export function Proposals() {
             <div className="flex flex-wrap gap-1 rounded-full border border-line bg-panel/70 p-1">
               {reports.map((r) => (
                 <button key={r.report} onClick={() => setPick(r.report)} className={cn("rounded-full px-3 py-1 text-[12px] cursor-pointer", r.report === report ? "bg-brand text-accent-ink font-semibold" : "text-muted hover:text-ink")}>
-                  {r.report.replace(/^weekly-|\.md$/g, "")} · {r.n}
+                  {r.report.startsWith("daily-") ? `day ${r.report.slice(6, 16)}` : `week of ${r.report.slice(7, 17)} · ${r.n}`}
                 </button>
               ))}
             </div>
@@ -162,8 +165,9 @@ export function Proposals() {
         {review.error && <div className="mt-2"><ErrorBox error={(review.error as ApiError).error ?? review.error} /></div>}
       </Card>
       {q.error && <ErrorBox error={(q.error as ApiError).error ?? q.error} />}
-      {reports.length === 0 && q.data && <Empty>No weekly review yet. The first one comes on Monday, or press Review last week now.</Empty>}
-      {report && list.length === 0 && reports.length > 0 && <Card className="p-5 text-[13px] text-muted">That week went smoothly: nothing happened often enough to be worth a change.</Card>}
+      {reports.length === 0 && q.data && <Empty>No notes yet. The first daily note comes tomorrow from 09:00 and the weekly review on Monday, or press a button above.</Empty>}
+      {isDaily && <Card className="p-5 text-[13px] text-muted">A daily note has no proposals of its own: read it above. What keeps happening becomes a proposal in Monday's review.</Card>}
+      {report && !isDaily && list.length === 0 && reports.length > 0 && <Card className="p-5 text-[13px] text-muted">That week went smoothly: nothing happened often enough to be worth a change.</Card>}
       {list.length > 0 && <SectionTitle>Proposals, best value first</SectionTitle>}
       {list.map((p) => <Item key={p.id} p={p} coder={q.data?.coder ?? ""} />)}
     </div>
