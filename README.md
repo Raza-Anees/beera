@@ -2,7 +2,11 @@
 
 Control centre for the game-video pipeline. The full plan is in [docs/BUILD_SPEC.md](docs/BUILD_SPEC.md).
 
-**Status: Phase 6.** Import a published video's YouTube Studio numbers and Beera shows where viewers left,
+**Status: Phase 7.** Every Monday Beera reviews the week before and proposes changes to herself, each
+with its numbers. An approved proposal gets its own branch, where the tests and a smoke video check it.
+She never merges it; you do ([docs/PHASE7.md](docs/PHASE7.md)).
+
+**Phase 6.** Import a published video's YouTube Studio numbers and Beera shows where viewers left,
 next to the shot on screen. She scores it against the channel, and writes what she learns into
 `games/<slug>/learnings.md`; the next ideas batch reads it ([docs/PHASE6.md](docs/PHASE6.md)). Phase 5 (publishing) waits for your accounts.
 

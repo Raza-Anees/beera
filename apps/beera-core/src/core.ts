@@ -1,6 +1,9 @@
 // Ties the parts together: database, queue, workers, games, settings, tools, API.
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { promisify } from "node:util";
+import { z } from "zod";
 import path from "node:path";
 import type { CoreConnection, CoreStatus, NewJob, SettingsInput, ToolId, ToolInfo } from "@beera/shared";
 import { Idea, NewJob as NewJobSchema, POOLS, pipelineFor } from "@beera/shared";
@@ -15,7 +18,9 @@ import { loadSettings, saveSettings } from "./settings.ts";
 import { detectAll } from "./tools.ts";
 import { createServer } from "./server.ts";
 import { BeeraError } from "./errors.ts";
-import { CreativeStore } from "./creative.ts";
+import { CreativeStore, askJson } from "./creative.ts";
+import { Improver, type Week } from "./improve.ts";
+import { loadPrompt, fill } from "./prompts.ts";
 import { MetricStore } from "./analytics.ts";
 import { Learning } from "./learning.ts";
 import { Ollama, providerFor } from "./llm.ts";
@@ -50,6 +55,8 @@ export class Core {
   games: Games;
   creative: CreativeStore;
   learning: Learning;
+  improver: Improver;
+  private weeklyTimer: ReturnType<typeof setInterval> | null = null;
   startedAt = now();
   owner = `core-${process.pid}-${randomBytes(3).toString("hex")}`;
   private toolCache: ToolInfo[] | null = null;
@@ -64,6 +71,13 @@ export class Core {
     const s = loadSettings(this.db);
     this.queue = new Queue(this.db, this.events, { leaseMs: s.lease_seconds * 1000 });
     this.learning = new Learning(new MetricStore(this.db), this.queue, this.creative, this.p.games);
+    this.improver = new Improver({
+      db: this.db, home: this.p.home, repo: REPO, learning: this.learning,
+      coder: () => this.settings().improve.coder,
+      direction: (w) => this.direction(w),
+      smoke: (tree) => this.smokeCheck(tree),
+      log: (line) => audit(this.db, "core", "weekly.note", { line }),
+    });
     this.runner = new Runner(this.queue, this.events, this.owner, this.stageEnv());
     this.workers = new Workers(this.queue, this.runner, () => loadSettings(this.db).pools);
     this.games = new Games(this.p.games, this.db);
@@ -174,6 +188,60 @@ export class Core {
     return { ...base, running: models !== null, models: models ?? [], ready: models !== null && missing.length === 0, missing };
   }
 
+  /** Next week's direction from the local model. null (the report then uses the rules) when no model is ready. */
+  private async direction(w: Week): Promise<string | null> {
+    const s = this.settings().llm;
+    if (s.provider === "off" || !(await this.llmStatus()).ready) return null;
+    const games = [...new Set([...Object.keys(w.analytics), ...this.games.list().map((g) => g.slug)])];
+    const learnings = games.map((g) => `### ${g}\n${this.learning.forIdeas(g)}`).join("\n\n");
+    const prompt = loadPrompt(REPO, "weekly");
+    const { value } = await askJson({
+      provider: providerFor(s), store: this.creative, budget: s.monthly_budget_usd, prompt: prompt.ref, stage: "weekly",
+      messages: fill(prompt, { week: JSON.stringify(w, null, 1), learnings }),
+      schema: z.object({ direction: z.array(z.string().min(5).max(300)).min(1).max(6) }), temperature: 0.4,
+    });
+    return value.direction.map((d) => `- ${d}`).join("\n");
+  }
+
+  /** A smoke video (tiny and fast) made by the code in a proposal's worktree, in a scratch Beera folder of its own. */
+  private async smokeCheck(tree: string) {
+    const home = path.join(this.p.data, "check-home");
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(path.join(home, "data"), { recursive: true });
+    cpSync(this.p.games, path.join(home, "games"), { recursive: true });
+    const s = this.settings();
+    // the worktree has no node_modules or venv of its own: point the scratch folder at the tools this core found.
+    // Its code (scripts, stages, remotion/render.mjs) is still the worktree's; packages resolve through the repo's node_modules
+    const found = await detectAll({ home: this.p.home, settings: s });
+    const tool_paths = { ...s.tool_paths };
+    for (const t of found) if (t.path && t.id !== "remotion" && t.id !== "python" && !tool_paths[t.id]) tool_paths[t.id] = t.path;
+    const py = found.find((t) => t.id === "python")?.path;
+    const db = openDb(path.join(home, "data", "beera.db"));
+    saveSettings(db, {
+      ...s, tool_paths, mc_textures: s.mc_textures || path.join(this.p.home, "assets", "mc"),
+      remotion_project: s.remotion_project || REPO,
+      python_venv: s.python_venv || (py ? path.dirname(path.dirname(py)) : ""),
+    });
+    db.$client.close();
+    const t0 = Date.now();
+    const tail = (t: string) => t.replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter(Boolean).slice(-15).join("\n");
+    try {
+      const r = await promisify(execFile)(process.execPath, [path.join(tree, "scripts", "video-job.mjs"), "--profile", "smoke", "--home", home, "--quiet"],
+        { cwd: tree, timeout: 30 * 60_000, maxBuffer: 32 << 20, windowsHide: true });
+      return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), tail: tail(r.stdout + r.stderr) };
+    } catch (e: any) {
+      return { ok: false, seconds: Math.round((Date.now() - t0) / 1000), tail: tail(`${e.stdout ?? ""}${e.stderr ?? ""}${e.message ?? ""}`) };
+    }
+  }
+
+  /** Monday from 09:00: write last week's review once. Checked every hour while the core runs. */
+  async weekly(force = false) {
+    if (!force && (!this.settings().improve.weekly || !this.improver.due())) return null;
+    const r = await this.improver.review();
+    audit(this.db, "core", "weekly.review", { report: r.report, proposals: r.proposals.length });
+    return r;
+  }
+
   /** Only one core may run per Beera folder. A lock left by a crashed core is taken over. */
   async lock() {
     if (existsSync(this.p.lock)) {
@@ -197,11 +265,16 @@ export class Core {
     audit(this.db, "core", "start", { pid: process.pid, port: bound, resumed: resumed.map((s) => `${s.job_id}#${s.idx}`) });
     this.workers.start();
     void this.detectTools();
+    const tick = () => void this.weekly().catch((e) => audit(this.db, "core", "weekly.failed", { error: (e as Error).message }));
+    this.weeklyTimer = setInterval(tick, 3600_000);
+    this.weeklyTimer.unref();
+    setTimeout(tick, 60_000).unref();
     return { port: bound, token, resumed };
   }
 
   shutdown(why = "stopped") {
     this.stopping ??= (async () => {
+      if (this.weeklyTimer) clearInterval(this.weeklyTimer);
       await this.workers.stop();
       await this.api?.close();
       audit(this.db, "core", "stop", { why });

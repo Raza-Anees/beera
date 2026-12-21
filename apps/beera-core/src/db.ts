@@ -92,6 +92,30 @@ export const MIGRATIONS: string[] = [
     UNIQUE (job_id, platform, age)
   );
   `,
+  // 5: Phase 7, improvement proposals from the weekly review, each with its own branch once approved
+  `
+  CREATE TABLE proposals (
+    id TEXT PRIMARY KEY,
+    report TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    why TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    impact INTEGER NOT NULL,
+    effort INTEGER NOT NULL,
+    files_json TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    decided_at TEXT,
+    notes TEXT NOT NULL DEFAULT '',
+    branch TEXT,
+    worktree TEXT,
+    base TEXT,
+    check_json TEXT
+  );
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };

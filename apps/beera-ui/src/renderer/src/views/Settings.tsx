@@ -117,6 +117,23 @@ function Models({ settings }: { settings: Settings }) {
   );
 }
 
+function Improve({ settings }: { settings: Settings }) {
+  const [m, setM] = useState(settings.improve);
+  useEffect(() => setM(settings.improve), [settings]);
+  const save = useMutation({ mutationFn: () => api<Settings>("PUT", "/api/settings", { improve: m }), onSuccess: (d) => queryClient.setQueryData(["settings"], d) });
+  return (
+    <Card className="p-6">
+      <SectionTitle>Improving Beera</SectionTitle>
+      <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={m.weekly} onChange={(e) => setM({ ...m, weekly: e.target.checked })} /> Write the weekly review every Monday from 09:00</label>
+      <Field className="mt-3" label="Coding agent for approved proposals" hint="Leave empty to make the change yourself on the proposal's branch. A command such as: claude -p (Claude Code may cost money on your plan).">
+        <Input value={m.coder} placeholder="empty: you do the change" onChange={(e) => setM({ ...m, coder: e.target.value })} />
+      </Field>
+      <Button className="mt-3" variant="primary" onClick={() => save.mutate()} disabled={save.isPending}><Save size={13} /> Save</Button>
+      {save.error && <div className="mt-2"><ErrorBox error={(save.error as ApiError).error} /></div>}
+    </Card>
+  );
+}
+
 function CoreBox() {
   const st = useQuery(statusQuery);
   return (
@@ -151,6 +168,7 @@ export function SettingsView() {
       <div className="space-y-5">
         <Pools settings={settings.data} />
         <Models settings={settings.data} />
+        <Improve settings={settings.data} />
         <CoreBox />
       </div>
     </div>

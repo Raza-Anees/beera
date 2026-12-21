@@ -51,6 +51,13 @@ export const Settings = z.object({
     embed_model: z.string().min(1).default("nomic-embed-text"),
     monthly_budget_usd: z.number().min(0).max(1000).default(0),
   }).default({ provider: "ollama", ollama_url: "http://127.0.0.1:11434", model: "qwen2.5:7b", embed_model: "nomic-embed-text", monthly_budget_usd: 0 }),
+  // Phase 7: the weekly review (Monday from 09:00) and who writes the code of an approved proposal.
+  // coder "" = you do the change on its branch; a command such as "claude -p" runs a coding agent
+  // there. A coding agent may cost money, so it stays off unless you set it.
+  improve: z.object({
+    weekly: z.boolean().default(true),
+    coder: z.string().default(""),
+  }).default({ weekly: true, coder: "" }),
 });
 
 // what GET /api/llm reports: is the model there and ready
