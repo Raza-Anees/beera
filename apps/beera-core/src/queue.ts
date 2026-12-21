@@ -7,8 +7,8 @@
 // transaction, so two workers can never take the same stage.
 import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, lte, lt, or, sql } from "drizzle-orm";
-import type { Job, NewJob, Pool, Stage, StageError, StageDef } from "@beera/shared";
-import { NewJob as NewJobSchema, PIPELINE } from "@beera/shared";
+import type { Job, NewJob, Pool, Rework, Review, Stage, StageError, StageDef } from "@beera/shared";
+import { MAX_REWORK, NewJob as NewJobSchema, PIPELINE, problems } from "@beera/shared";
 import { jobs, jobStages } from "./schema.ts";
 import type { Db } from "./db.ts";
 import type { Events } from "./events.ts";
@@ -34,6 +34,8 @@ export function toJob(r: JobRow, stages: StageRow[] = []): Job {
     title: r.title, status: r.status as Job["status"], created_at: r.created_at, started_at: r.started_at,
     finished_at: r.finished_at, error: parse<StageError>(r.error_json), folder: r.folder,
     stages: stages.sort((a, b) => a.idx - b.idx).map(toStage),
+    review: { status: r.review_status as Review["status"], notes: r.review_notes, at: r.reviewed_at },
+    rework: parse<Rework>(r.rework_json) ?? { rounds: 0, history: [] },
   };
 }
 
@@ -195,7 +197,12 @@ export class Queue {
       if (next) {
         tx.update(jobStages).set({ status: "queued", available_at: null }).where(eq(jobStages.id, next.id)).run();
       } else {
-        tx.update(jobs).set({ status: "done", finished_at: now(), error_json: null }).where(eq(jobs.id, s.job_id)).run();
+        // a finished video waits for your approval
+        const j = tx.select({ kind: jobs.kind }).from(jobs).where(eq(jobs.id, s.job_id)).get();
+        tx.update(jobs).set({
+          status: "done", finished_at: now(), error_json: null,
+          ...(j?.kind === "video" ? { review_status: "pending", review_notes: "", reviewed_at: null } : {}),
+        }).where(eq(jobs.id, s.job_id)).run();
       }
       return true;
     });
@@ -234,6 +241,75 @@ export class Queue {
       this.emitJob(this.stage(stageId)!.job_id);
     }
     return result;
+  }
+
+  /**
+   * The quality checks found a fault that an earlier stage made: run that stage (and the ones after
+   * it) again, telling it what was wrong. After MAX_REWORK rounds the job fails and waits for you.
+   */
+  sendBack(stageId: number, owner: string, target: string, checks: string[], error: StageError): "rework" | "failed" | "lost" {
+    const result = this.db.transaction((tx) => {
+      const s = tx.select().from(jobStages).where(eq(jobStages.id, stageId)).get();
+      if (!s || s.lease_owner !== owner || s.status !== "running") return "lost" as const;
+      const j = tx.select().from(jobs).where(eq(jobs.id, s.job_id)).get()!;
+      const all = tx.select().from(jobStages).where(eq(jobStages.job_id, s.job_id)).all();
+      const t = all.find((x) => x.name === target && x.idx < s.idx);
+      const rework = parse<Rework>(j.rework_json) ?? { rounds: 0, history: [] };
+      const err = JSON.stringify(error);
+      if (!t || rework.rounds >= MAX_REWORK) {
+        const final: StageError = t
+          ? { ...error, retryable: false, hint: `The checks still fail after ${MAX_REWORK} re-runs. Open the QC report, fix the cause, then retry a stage.` }
+          : { ...error, retryable: false };
+        const fj = JSON.stringify(final);
+        tx.update(jobStages).set({ status: "failed", lease_owner: null, lease_until: null, error_json: fj, finished_at: now() })
+          .where(eq(jobStages.id, stageId)).run();
+        tx.update(jobs).set({ status: "failed", finished_at: now(), error_json: fj }).where(eq(jobs.id, s.job_id)).run();
+        return "failed" as const;
+      }
+      const next: Rework = {
+        rounds: rework.rounds + 1,
+        history: [...rework.history, { round: rework.rounds + 1, at: now(), target, checks }],
+      };
+      for (const x of all) {
+        if (x.idx < t.idx) continue;
+        tx.update(jobStages).set({
+          status: x.idx === t.idx ? "queued" : "waiting", attempts: 0, progress: 0,
+          note: x.idx === t.idx ? `re-run ${next.rounds}: the checks found ${problems(checks)}` : "",
+          error_json: x.id === s.id ? err : null, output_json: null, started_at: null, finished_at: null,
+          lease_owner: null, lease_until: null, available_at: null,
+        }).where(eq(jobStages.id, x.id)).run();
+      }
+      tx.update(jobs).set({ rework_json: JSON.stringify(next) }).where(eq(jobs.id, s.job_id)).run();
+      return "rework" as const;
+    });
+    if (result !== "lost") {
+      const jobId = this.stage(stageId)!.job_id;
+      for (const x of this.job(jobId)!.stages) this.emitStage(x.id);
+      this.emitJob(jobId);
+    }
+    return result;
+  }
+
+  /** Your decision on a finished video. */
+  review(jobId: string, decision: "approved" | "rejected", notes: string): Job {
+    const j = this.job(jobId);
+    if (!j) throw new Error("No such job.");
+    if (j.kind !== "video" || j.status !== "done") throw new Error("Only a finished video can be approved or rejected.");
+    this.db.update(jobs).set({ review_status: decision, review_notes: notes.slice(0, 4000), reviewed_at: now() })
+      .where(eq(jobs.id, jobId)).run();
+    this.emitJob(jobId);
+    return this.job(jobId)!;
+  }
+
+  /** Finished videos with your decision, newest first. */
+  reviews(opts: { status?: Review["status"]; game?: string; limit?: number } = {}): Job[] {
+    const rows = this.db.select().from(jobs)
+      .where(and(eq(jobs.kind, "video"), opts.status ? eq(jobs.review_status, opts.status) : inArray(jobs.review_status, ["pending", "approved", "rejected"]),
+        opts.game ? eq(jobs.game_slug, opts.game) : undefined))
+      .orderBy(desc(jobs.finished_at)).limit(opts.limit ?? 50).all();
+    if (rows.length === 0) return [];
+    const stages = this.db.select().from(jobStages).where(inArray(jobStages.job_id, rows.map((r) => r.id))).all();
+    return rows.map((r) => toJob(r, stages.filter((s) => s.job_id === r.id)));
   }
 
   /**
@@ -296,7 +372,9 @@ export class Queue {
           lease_owner: null, lease_until: null, available_at: null,
         }).where(eq(jobStages.id, s.id)).run();
       }
-      tx.update(jobs).set({ status: "queued", finished_at: null, error_json: null }).where(eq(jobs.id, jobId)).run();
+      // a re-run you ask for starts the quality checks' count again
+      tx.update(jobs).set({ status: "queued", finished_at: null, error_json: null, review_status: "none", review_notes: "", reviewed_at: null, rework_json: null })
+        .where(eq(jobs.id, jobId)).run();
       return true;
     });
     if (ok) {

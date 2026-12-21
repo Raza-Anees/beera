@@ -1,6 +1,6 @@
 // Local API: HTTP + WebSocket on 127.0.0.1 only, every request needs the random token.
 import http from "node:http";
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -10,6 +10,7 @@ import { BeeraError, toStageError } from "./errors.ts";
 import { audit } from "./db.ts";
 import { stageDir } from "./runner.ts";
 import { issues } from "./games.ts";
+import { compare } from "./review.ts";
 
 type Req = http.IncomingMessage;
 type Res = http.ServerResponse;
@@ -129,6 +130,30 @@ export function createServer(core: Core, token: string) {
       audit(core.db, "user", "job.retry", { id: job.id, idx });
       core.workers.tick();
       return core.queue.job(job.id);
+    }],
+    // the approval queue (Phase 3): your decision on finished videos. Approving posts nothing; Phase 5 publishes.
+    ["GET", /^\/api\/reviews$/, (_m, _b, url) => {
+      const st = url.searchParams.get("status");
+      return core.queue.reviews({ status: st === "pending" || st === "approved" || st === "rejected" ? st : undefined, game: url.searchParams.get("game") ?? undefined });
+    }],
+    ["POST", /^\/api\/jobs\/([\w-]+)\/review$/, (m, b) => {
+      const decision = b.decision === "approve" ? "approved" : b.decision === "reject" ? "rejected" : null;
+      if (!decision) throw new BeeraError("bad_input", "Say approve or reject.");
+      const notes = typeof b.notes === "string" ? b.notes.trim() : "";
+      if (decision === "rejected" && !notes) throw new BeeraError("bad_input", "Say why you reject it, so the next ideas can learn from it.");
+      let job;
+      try { job = core.queue.review(m[1]!, decision, notes); } catch (e) { throw new BeeraError("bad_input", (e as Error).message); }
+      audit(core.db, "user", `video.${decision === "approved" ? "approve" : "reject"}`, { id: job.id, game: job.game_slug, notes: notes.slice(0, 200) });
+      mkdirSync(path.join(job.folder, "final"), { recursive: true });
+      writeFileSync(path.join(job.folder, "final", "review.json"), JSON.stringify(job.review, null, 2));
+      return job;
+    }],
+    ["GET", /^\/api\/jobs\/([\w-]+)\/compare$/, (m) => {
+      const job = core.queue.job(m[1]!);
+      if (!job) throw new BeeraError("bad_input", "No such job.");
+      const earlier = core.queue.jobs({ game: job.game_slug, limit: 40 })
+        .filter((j) => j.id !== job.id && j.kind === "video" && j.status === "done" && j.created_at < job.created_at).slice(0, 5);
+      return compare(job, earlier);
     }],
     ["GET", /^\/api\/jobs\/([\w-]+)\/stages\/(\d+)\/log$/, (m) => {
       const job = core.queue.job(m[1]!);

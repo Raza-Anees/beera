@@ -3,7 +3,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { GameProfile, Job, NewJob, Settings, Stage, ToolId } from "@beera/shared";
-import { pipelineFor } from "@beera/shared";
+import { pipelineFor, problems } from "@beera/shared";
 import type { Queue, Claimed } from "./queue.ts";
 import type { Events } from "./events.ts";
 import { BeeraError, toStageError } from "./errors.ts";
@@ -169,8 +169,15 @@ export class Runner {
         log(reason === "shutdown" ? "stopped: the core is shutting down; will resume" : "stopped");
       } else {
         log(`FAILED (${err.kind}): ${err.message}`);
-        const r = this.queue.fail(stage.id, this.owner, err);
-        log(r === "retry" ? "will retry after a short wait" : "no more tries; the job has failed");
+        const back = reason instanceof BeeraError ? reason.sendBack : undefined;
+        if (back) {
+          const r = this.queue.sendBack(stage.id, this.owner, back.target, back.checks, err);
+          log(r === "rework" ? `sent back: the ${back.target} stage runs again (it made ${problems(back.checks)}), then the checks run again`
+            : `not sent back again (it already went back ${job.rework.rounds} time(s)); the job waits for you`);
+        } else {
+          const r = this.queue.fail(stage.id, this.owner, err);
+          log(r === "retry" ? "will retry after a short wait" : "no more tries; the job has failed");
+        }
       }
     } finally {
       clearInterval(beat);

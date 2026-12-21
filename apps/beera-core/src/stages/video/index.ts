@@ -1,113 +1,21 @@
-// The stages of a "video" job (Phase 2): a real short from an idea typed in by hand.
-// Each stage reads what the earlier stages left in the job folder, runs one tool, checks what it made,
-// and returns a small result that also feeds manifest.json (tools, seeds, licences, files).
-import { copyFileSync, existsSync, linkSync, mkdirSync, openSync, readSync, closeSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, appendFileSync, fstatSync } from "node:fs";
+// The stages of a "video" job: a real short from an idea typed in by hand (Phase 2), checked by the
+// quality checks (Phase 3). Each stage reads what the earlier stages left in the job folder, runs one
+// tool, checks what it made, and returns a small result that also feeds manifest.json.
+import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync, fstatSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Idea, FORMAT_TIMING, maxWords, wordCount, slugify, type Settings } from "@beera/shared";
+import { Idea, FORMAT_TIMING, maxWords, wordCount, slugify, type Fault } from "@beera/shared";
 import { BeeraError } from "../../errors.ts";
 import type { StageContext, StageFn } from "../../runner.ts";
 import { runTool } from "./proc.ts";
-import { buildTimeline, safeZoneProblems, toSrt, type Timeline, type VoiceResult } from "./timeline.ts";
+import { buildTimeline, toSrt, type VoiceResult } from "./timeline.ts";
+import { qc, parseLoudness, type Span } from "./qc.ts";
+import {
+  PROFILES, VIDEO_FPS, TARGET_LUFS, TRUE_PEAK, readJson, writeJson, profileOf, prev, need, place,
+  timelineOf, python, blender, ffmpeg, node, texturesDir, manifestPart,
+} from "./common.ts";
 
-// ---------------------------------------------------------------- render profiles
-export const PROFILES = {
-  // tiny and quick, for tests: 10 render frames a second, the edit at a quarter size
-  smoke: { render: { engine: "EEVEE", device: "GPU", res: [216, 384], samples: 1, fps: 10 }, preview: [144, 256],
-    hero: { wide: [640, 360], tall: [360, 640], samples: 2 }, editScale: 0.25 },
-  // the manual flow's test profile: EEVEE, any graphics chip (about 2 s a frame on this PC)
-  test: { render: { engine: "EEVEE", device: "GPU", res: [720, 1280], samples: 6, fps: 30 }, preview: [270, 480],
-    hero: { wide: [1280, 720], tall: [1080, 1920], samples: 32 }, editScale: 1 },
-  // the gaming PC: Cycles on the GPU at full size
-  final: { render: { engine: "CYCLES", device: "GPU", res: [1080, 1920], samples: 96, fps: 30 }, preview: [270, 480],
-    hero: { wide: [1280, 720], tall: [1080, 1920], samples: 160 }, editScale: 1 },
-} as const;
-type Profile = (typeof PROFILES)[keyof typeof PROFILES];
-
-const VIDEO_FPS = 30;
-const TARGET_LUFS = -14;
-const TRUE_PEAK = -1.5;
-
-// ---------------------------------------------------------------- helpers
-const readJson = (f: string) => JSON.parse(readFileSync(f, "utf8").replace(/^﻿/, ""));
-const writeJson = (f: string, data: unknown) => writeFileSync(f, JSON.stringify(data, null, 2));
-
-function profileOf(ctx: StageContext): Profile {
-  return PROFILES[ctx.input.options?.profile ?? "test"];
-}
-
-/** Folder and result of an earlier stage of this job. */
-function prev(ctx: StageContext, name: string) {
-  const dir = ctx.dirOf(name);
-  const out = ctx.outputs[name] as any;
-  if (out === undefined) throw new BeeraError("internal", `The ${name} stage has not finished, so ${ctx.stage.name} cannot run.`);
-  return { dir, out };
-}
-
-function need(file: string, what: string) {
-  if (!existsSync(file) || statSync(file).size === 0) {
-    throw new BeeraError("internal", `${what} is missing (${file}). Retry the stage that makes it.`);
-  }
-  return file;
-}
-
-/** Hard link (no copy, same disk) or copy when linking is not possible. */
-function place(src: string, dst: string) {
-  rmSync(dst, { force: true });
-  try {
-    linkSync(src, dst);
-  } catch {
-    copyFileSync(src, dst);
-  }
-}
-
-function writeJob(ctx: StageContext, data: unknown) {
-  const f = path.join(ctx.dir, "job.json");
-  writeJson(f, data);
-  return f;
-}
-
-const timelineOf = (ctx: StageContext): { file: string; tl: Timeline } => {
-  const file = path.join(ctx.dirOf("voice"), "timeline.json");
-  return { file, tl: readJson(need(file, "timeline.json")) };
-};
-
-async function python(ctx: StageContext, script: string, job: unknown, span?: [number, number]) {
-  const py = await ctx.env.tool("python");
-  return (await runTool(ctx, py, [path.join(ctx.env.repo, "python", script), "--job", writeJob(ctx, job)], {
-    span, label: `python ${script}`, quiet: /Warning|warn\(|dropout|weight_norm|torch\.nn/i,
-  })).result;
-}
-
-async function blender(ctx: StageContext, script: string, job: unknown, span?: [number, number]) {
-  const exe = await ctx.env.tool("blender");
-  const s: Settings = ctx.env.settings();
-  const backend = s.blender_gpu_backend === "auto" ? [] : ["--gpu-backend", s.blender_gpu_backend];
-  return (await runTool(ctx, exe, ["-b", "--factory-startup", ...backend, "--python-exit-code", "1",
-    "-P", path.join(ctx.env.repo, "blender", "stages", script), "--", "--job", writeJob(ctx, job)], {
-    span, label: `blender ${script}`, env: { BEERA_MC_TEXTURES: texturesDir(ctx) },
-    // Blender 5 puts a clock and a module name before its own lines ("01:57.797  render  | Saved: ...")
-    quiet: /^(?:[\d:.]+\s+\w+\s+\|\s*)?(Fra:|Saved: |Time: |Append frame|Info: |\s+Time: |Color management|Blender quit|Read prefs|Warning: \d+ x )/,
-  })).result;
-}
-
-async function ffmpeg(ctx: StageContext, args: string[], opts: { capture?: boolean; span?: [number, number] } = {}) {
-  const exe = await ctx.env.tool("ffmpeg");
-  return runTool(ctx, exe, ["-hide_banner", ...args], { label: "ffmpeg", capture: opts.capture, span: opts.span,
-    quiet: opts.capture ? /./ : undefined });
-}
-
-async function node(ctx: StageContext, job: unknown, span?: [number, number]) {
-  return (await runTool(ctx, process.execPath, [path.join(ctx.env.repo, "remotion", "render.mjs"), "--job", writeJob(ctx, job)], {
-    span, label: "node remotion/render.mjs", cwd: ctx.env.repo,
-  })).result;
-}
-
-function texturesDir(ctx: StageContext) {
-  return ctx.env.settings().mc_textures || path.join(ctx.env.home, "assets", "mc");
-}
-
-const manifestPart = (part: { tools?: Record<string, unknown>; seeds?: Record<string, unknown>; licences?: unknown[]; files?: string[] }) => part;
+export { PROFILES };
 
 // ---------------------------------------------------------------- 1. script and shot list
 export const script: StageFn = async (ctx) => {
@@ -249,6 +157,24 @@ export const render: StageFn = async (ctx) => {
   const broken = brokenFrames(framesDir);
   for (const f of broken) rmSync(f, { force: true });
   if (broken.length) ctx.log(`removed ${broken.length} unfinished frame(s) left by a stop; they are rendered again`);
+  // sent back by the quality checks: render the frozen or black moments again
+  const last = ctx.job.rework.history.at(-1);
+  if (last?.target === "render") {
+    const rep = path.join(ctx.dirOf("qc"), "qc_report.json");
+    const m = existsSync(rep) ? readJson(rep).measurements : null;
+    const spans: Span[] = m ? [...(m.freezes ?? []), ...(m.blacks ?? [])] : [];
+    const redo = spans.length ? spans : [{ start: 0, end: tl.durationSeconds }];
+    let n = 0;
+    for (const sp of redo) {
+      for (let fr = Math.max(0, Math.floor((sp.start - 0.3) * fps)); fr <= Math.ceil((sp.end + 0.3) * fps); fr++) {
+        for (const k of [fr, fr + 1]) {
+          const p = path.join(framesDir, `f_${String(k).padStart(4, "0")}.jpg`);
+          if (existsSync(p)) { rmSync(p, { force: true }); n++; }
+        }
+      }
+    }
+    ctx.log(`re-run ${last.round}: the checks found ${last.checks.join(", ")}; removed ${n} frame(s) so they are rendered again`);
+  }
   const r = await blender(ctx, "render.py", {
     template: tl.template, timeline: file, render: prof.render, frames_dir: framesDir, frames,
   }, [0, 0.9]);
@@ -305,6 +231,57 @@ export const look: StageFn = async (ctx) => {
 };
 
 // ---------------------------------------------------------------- 7. edit
+/**
+ * Two-pass loudness (-14 LUFS, true peak -1.5 dBTP, AAC 48 kHz), and the picture in standard TV range
+ * BT.709. Blender's JPEG frames are full range ("yuvj420p"); phones show that too dark or washed out.
+ */
+async function master(ctx: StageContext, src: string, out: string) {
+  const norm = `loudnorm=I=${TARGET_LUFS}:TP=${TRUE_PEAK}:LRA=11`;
+  const m1 = parseLoudness((await ffmpeg(ctx, ["-nostats", "-i", src, "-vn", "-af", `${norm}:print_format=json`, "-f", "null", "-"], { capture: true })).out);
+  await ffmpeg(ctx, ["-y", "-loglevel", "error", "-i", src,
+    "-vf", "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-crf", "16", "-preset", "medium",
+    "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-af",
+    `${norm}:measured_I=${m1.lufs}:measured_TP=${m1.true_peak}:measured_LRA=${m1.lra}:measured_thresh=${m1.thresh}:offset=${m1.offset}:linear=true`,
+    "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]);
+  ctx.log(`loudness: ${m1.lufs} LUFS before mastering, target ${TARGET_LUFS}`);
+}
+
+/** Faults put in on purpose, at fixed points of the video, so the quality checks can be tested. */
+async function spoil(ctx: StageContext, file: string, faults: Fault[]) {
+  const { tl } = timelineOf(ctx);
+  const d = tl.durationSeconds;
+  const at = (f: number) => Math.round(d * f * 100) / 100;
+  const tmp = path.join(ctx.dir, "edit_spoiled.mp4");
+  const vf: string[] = [];
+  const af: string[] = [];
+  const done: { fault: Fault; start: number; end: number }[] = [];
+  if (faults.includes("black")) { const s = at(0.62); vf.push(`drawbox=color=black:t=fill:enable='between(t,${s},${s + 1})'`); done.push({ fault: "black", start: s, end: s + 1 }); }
+  if (faults.includes("silence")) { const s = at(0.3); af.push(`volume=0:enable='between(t,${s},${s + 1.5})'`); done.push({ fault: "silence", start: s, end: s + 1.5 }); }
+  if (faults.includes("loudness")) { af.push("volume=-12dB"); done.push({ fault: "loudness", start: 0, end: d }); }
+  const args = ["-y", "-loglevel", "error", "-i", file];
+  let vmap = "0:v";
+  const fc: string[] = [];
+  if (faults.includes("freeze")) {
+    const s = at(0.45), first = Math.round(s * tl.fps), last = first + Math.round(1.5 * tl.fps);
+    args.push("-i", file);
+    fc.push(`[0:v][1:v]freezeframes=first=${first}:last=${last}:replace=${first}${vf.length ? "," + vf.join(",") : ""}[v]`);
+    vmap = "[v]";
+    done.push({ fault: "freeze", start: s, end: s + 1.5 });
+  } else if (vf.length) {
+    fc.push(`[0:v]${vf.join(",")}[v]`);
+    vmap = "[v]";
+  }
+  if (fc.length) args.push("-filter_complex", fc.join(";"));
+  args.push("-map", vmap, "-map", "0:a");
+  args.push(...(fc.length ? ["-c:v", "libx264", "-crf", "16", "-preset", "fast", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"] : ["-c:v", "copy"]));
+  args.push(...(af.length ? ["-af", af.join(","), "-c:a", "aac", "-b:a", "192k", "-ar", "48000"] : ["-c:a", "copy"]), "-movflags", "+faststart", tmp);
+  await ffmpeg(ctx, args);
+  place(tmp, file);
+  rmSync(tmp, { force: true });
+  for (const x of done) ctx.log(`TEST: spoiled on purpose: ${x.fault} ${x.start}-${x.end}s (the quality checks should catch it)`);
+  return done;
+}
+
 export const edit: StageFn = async (ctx) => {
   const { file } = timelineOf(ctx);
   const pub = path.join(ctx.dir, "public");
@@ -318,17 +295,26 @@ export const edit: StageFn = async (ctx) => {
   const r = await node(ctx, {
     mode: "video", public_dir: pub, timeline: file, safe: s.safe_zone, scale: prof.editScale,
     files: { video: "scene.mp4", narration: "narration.wav", music: "music.wav", sfx: "sfx.wav" },
-    out: path.join(ctx.dir, "edit.mp4"), concurrency: s.edit_concurrency || Math.max(2, os.cpus().length - 2),
-  });
-  need(path.join(ctx.dir, "edit.mp4"), "edit.mp4");
-  return { video: "edit.mp4", seconds: r.seconds, layout: "layout.json",
+    out: path.join(ctx.dir, "edit_raw.mp4"), concurrency: s.edit_concurrency || Math.max(2, os.cpus().length - 2),
+  }, [0, 0.85]);
+  const raw = need(path.join(ctx.dir, "edit_raw.mp4"), "edit_raw.mp4");
+  const out = path.join(ctx.dir, "edit.mp4");
+  ctx.progress(0.87, "setting the loudness");
+  await master(ctx, raw, out);
+  // a test of the quality checks: spoil the first output on purpose (never after a re-run)
+  const faults = ctx.input.options?.break ?? [];
+  const broken = faults.length && ctx.job.rework.rounds === 0 ? await spoil(ctx, out, faults) : [];
+  need(out, "edit.mp4");
+  return { video: "edit.mp4", raw: "edit_raw.mp4", seconds: r.seconds, layout: "layout.json", broken,
+    rework: ctx.job.rework.rounds,
     manifest: manifestPart({
       licences: [{ asset: "caption font (Segoe UI Black / Arial Black)", source: "Windows system font, drawn into the pictures; the font file is not shared", licence: "Microsoft font licence (rendered output)", kind: "font" }],
       files: ["07-edit/edit.mp4", "07-edit/layout.json"],
     }) };
 };
 
-// ---------------------------------------------------------------- 8. thumbnail
+// ---------------------------------------------------------------- 8. quality checks: see qc.ts
+// ---------------------------------------------------------------- 9. thumbnail
 export const thumbnail: StageFn = async (ctx) => {
   const { file, tl } = timelineOf(ctx);
   const prof = profileOf(ctx);
@@ -349,69 +335,22 @@ export const thumbnail: StageFn = async (ctx) => {
     manifest: manifestPart({ files: ["08-thumbnail/thumbnail.jpg", "08-thumbnail/cover.jpg"] }) };
 };
 
-// ---------------------------------------------------------------- 9. package
-const lastLoudness = (text: string) => {
-  const m = text.match(/\{[^{}]*"input_i"[^{}]*\}/g);
-  if (!m) throw new BeeraError("tool_failed", "Could not read the loudness measurement from ffmpeg.");
-  return JSON.parse(m[m.length - 1]!);
-};
-
-export type Check = { name: string; ok: boolean; detail: string };
-
+// ---------------------------------------------------------------- 10. package
 export const pack: StageFn = async (ctx) => {
   const { tl } = timelineOf(ctx);
   const idea = Idea.parse(readJson(path.join(ctx.dirOf("script"), "idea.json")));
   const game = ctx.env.game(ctx.job.game_slug);
   const src = need(path.join(ctx.dirOf("edit"), "edit.mp4"), "edit.mp4");
-  const layout = readJson(need(path.join(ctx.dirOf("edit"), "layout.json"), "layout.json"));
-  const prof = profileOf(ctx);
+  const qcOut = ctx.outputs.qc as { passed?: boolean } | undefined;
+  const qcReport = readJson(need(path.join(ctx.dirOf("qc"), "qc_report.json"), "qc_report.json"));
+  if (!qcOut?.passed || !qcReport.passed) throw new BeeraError("qc_failed", "The quality checks have not passed, so nothing is packaged.", { retryable: false });
 
-  // every asset needs a known licence before anything is packaged
   const licences = Object.values(ctx.outputs).flatMap((o: any) => o?.manifest?.licences ?? []);
-  const unknown = licences.filter((l: any) => !l.licence || /unknown/i.test(l.licence) || !l.source);
-  if (unknown.length) throw new BeeraError("bad_input", `These assets have no known licence: ${unknown.map((l: any) => l.asset).join(", ")}`,
-    { hint: "Record where each asset came from and its licence, or replace it, then retry." });
-
   const final = path.join(ctx.job.folder, "final");
   mkdirSync(final, { recursive: true });
   const name = slugify(idea.title.join(" ")) || "video";
   const out = path.join(final, `${name}.mp4`);
-  const norm = `loudnorm=I=${TARGET_LUFS}:TP=${TRUE_PEAK}:LRA=11`;
-  ctx.progress(0.05, "measuring loudness");
-  const m1 = lastLoudness((await ffmpeg(ctx, ["-nostats", "-i", src, "-vn", "-af", `${norm}:print_format=json`, "-f", "null", "-"], { capture: true })).out);
-  ctx.progress(0.3, "setting loudness");
-  await ffmpeg(ctx, ["-y", "-loglevel", "error", "-i", src, "-c:v", "copy", "-af",
-    `${norm}:measured_I=${m1.input_i}:measured_TP=${m1.input_tp}:measured_LRA=${m1.input_lra}:measured_thresh=${m1.input_thresh}:offset=${m1.target_offset}:linear=true`,
-    "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]);
-  ctx.progress(0.55, "checking the finished file");
-  const m2 = lastLoudness((await ffmpeg(ctx, ["-nostats", "-i", out, "-vn", "-af", `${norm}:print_format=json`, "-f", "null", "-"], { capture: true })).out);
-  const det = (await ffmpeg(ctx, ["-nostats", "-i", out, "-an", "-vf", "freezedetect=n=-60dB:d=0.5,blackdetect=d=0.3:pix_th=0.06", "-f", "null", "-"], { capture: true })).out;
-  const freezeDur = [...det.matchAll(/freeze_duration: ([\d.]+)/g)].map((m) => Number(m[1]));
-  const freezes = [...det.matchAll(/freeze_start: ([\d.]+)/g)].map((m, i) => ({ start: Number(m[1]), seconds: freezeDur[i] ?? null }));
-  const blacks = [...det.matchAll(/black_start:([\d.]+) black_end:([\d.]+) black_duration:([\d.]+)/g)].map((m) => ({ start: Number(m[1]), seconds: Number(m[3]) }));
-  const info = (await ffmpeg(ctx, ["-i", out, "-f", "null", "-t", "0", "-"], { capture: true })).out;
-  const d = info.match(/Duration: (\d+):(\d+):([\d.]+)/);
-  const seconds = d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0;
-  const v = info.match(/Video: (\w+)[^\n]*?(\d{2,5})x(\d{2,5})[^\n]*?([\d.]+) fps/);
-  const a = info.match(/Audio: (\w+)[^\n]*?(\d+) Hz/);
-  const wantW = Math.round(1080 * prof.editScale), wantH = Math.round(1920 * prof.editScale);
-  const lufs = Number(m2.input_i), peak = Number(m2.input_tp);
-  const zoneProblems = safeZoneProblems(layout.layout, layout.boxes);
-  const checks: Check[] = [
-    { name: "Narration matches the script", ok: tl.check.matchRatio >= 0.9, detail: `${(tl.check.matchRatio * 100).toFixed(1)}% of words confirmed` },
-    { name: "Length", ok: Math.abs(seconds - tl.durationSeconds) <= 0.15, detail: `${seconds.toFixed(2)}s (target ${tl.durationSeconds}s)` },
-    { name: "Frame size", ok: !!v && Number(v[2]) === wantW && Number(v[3]) === wantH, detail: v ? `${v[2]}x${v[3]} (want ${wantW}x${wantH})` : "unknown" },
-    { name: "Frame rate", ok: !!v && Math.abs(Number(v[4]) - tl.fps) < 0.01, detail: v ? `${v[4]} fps` : "unknown" },
-    { name: "Codecs", ok: !!v && !!a && v[1] === "h264" && a[1] === "aac", detail: `${v ? v[1] : "?"} + ${a ? a[1] : "?"}` },
-    { name: "Loudness", ok: Math.abs(lufs - TARGET_LUFS) <= 1.0, detail: `${lufs.toFixed(1)} LUFS (target ${TARGET_LUFS}), was ${m1.input_i} before` },
-    { name: "True peak", ok: peak <= -1.0, detail: `${peak.toFixed(1)} dBTP` },
-    { name: "No frozen picture", ok: freezes.length === 0, detail: freezes.length ? freezes.map((f) => `${f.seconds ?? "to the end"}s at ${f.start}s`).join(", ") : "none found" },
-    { name: "No black gap", ok: blacks.length === 0, detail: blacks.length ? blacks.map((b) => `${b.seconds}s at ${b.start}s`).join(", ") : "none found" },
-    { name: "Text inside the safe zone", ok: zoneProblems.length === 0, detail: zoneProblems.length ? zoneProblems.join("; ") : `clear of the bottom ${Math.round(layout.layout.safe.bottom * 100)}% and right ${Math.round(layout.layout.safe.right * 100)}%` },
-    { name: "Every asset has a licence", ok: true, detail: `${licences.length} assets recorded` },
-  ];
-
-  ctx.progress(0.8, "captions, thumbnail and metadata");
+  place(src, out);
   writeFileSync(path.join(final, `${name}.srt`), toSrt(tl.words));
   place(path.join(ctx.dirOf("thumbnail"), "thumbnail.jpg"), path.join(final, "thumbnail.jpg"));
   place(path.join(ctx.dirOf("thumbnail"), "cover.jpg"), path.join(final, "cover.jpg"));
@@ -419,7 +358,7 @@ export const pack: StageFn = async (ctx) => {
   const hashtags = [...new Set([...(game?.hashtags_base ?? []), "#shorts"])].map((h) => (h.startsWith("#") ? h : `#${h}`));
   const titleText = idea.title.join(" ").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
   const metadata = {
-    source: "typed idea (Phase 2; Claude writes titles and descriptions from Phase 4)",
+    source: "typed idea (Claude or Ollama writes titles and descriptions from Phase 4)",
     title: titleText.slice(0, 100),
     description: [idea.description, game?.cta ?? "", hashtags.join(" ")].filter(Boolean).join("\n\n"),
     tags, hashtags, made_for_kids: game?.audience?.made_for_kids ?? null, language: game?.languages?.[0] ?? "en",
@@ -428,19 +367,12 @@ export const pack: StageFn = async (ctx) => {
   writeJson(path.join(final, "metadata.json"), metadata);
   writeJson(path.join(final, "licences.json"), licences);
   const report = {
-    file: path.basename(out), megabytes: Number((statSync(out).size / 1048576).toFixed(2)),
-    profile: ctx.input.options?.profile ?? "test", passed: checks.every((c) => c.ok), checks,
-    loudness: { before: m1, after: m2 }, freezes, blacks, narration_problems: tl.check.problems,
+    ...qcReport, file: path.basename(out), megabytes: Number((statSync(out).size / 1048576).toFixed(2)),
+    profile: ctx.input.options?.profile ?? "test", rework: ctx.job.rework,
   };
   writeJson(path.join(final, "report.json"), report);
-  for (const c of checks) ctx.log(`${c.ok ? "PASS" : "FAIL"}  ${c.name.padEnd(28)} ${c.detail}`);
-  const failed = checks.filter((c) => !c.ok);
-  if (failed.length) {
-    throw new BeeraError("qc_failed", `${failed.length} final check(s) failed: ${failed.map((c) => c.name).join(", ")}. See final/report.json.`, { retryable: false });
-  }
-  ctx.log(`final video: final/${name}.mp4 (${report.megabytes} MB)`);
+  ctx.log(`final video: final/${name}.mp4 (${report.megabytes} MB), checks passed after ${ctx.job.rework.rounds} re-run(s)`);
   return { video: `final/${name}.mp4`, report: "final/report.json", passed: true, megabytes: report.megabytes,
     manifest: manifestPart({ files: [`final/${name}.mp4`, `final/${name}.srt`, "final/thumbnail.jpg", "final/cover.jpg", "final/metadata.json", "final/report.json", "final/licences.json"] }) };
 };
-
-export const VIDEO_STAGES: Record<string, StageFn> = { script, voice, sound, scene, render, look, edit, thumbnail, package: pack };
+export const VIDEO_STAGES: Record<string, StageFn> = { script, voice, sound, scene, render, look, edit, qc, thumbnail, package: pack };

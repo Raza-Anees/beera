@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Play, RotateCcw, Square, FolderOpen, Film } from "lucide-react";
-import { PIPELINE, type Job, type Stage } from "@beera/shared";
+import { PIPELINE, problems, type Job, type Stage } from "@beera/shared";
 import { api, ApiError, fileUrl, queryClient, useLink } from "../lib/api";
 import { NewVideo } from "./NewVideo";
 import type { GameEntry } from "./Games";
-import { Button, Card, Empty, ErrorBox, Field, Input, Select, SectionTitle, StatusBadge, cn } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Field, Input, Select, SectionTitle, StatusBadge, Orb, cn } from "../components/ui";
 
 const SEG = {
-  done: "bg-ok", running: "bg-run", queued: "bg-wait", waiting: "bg-wait/50",
-  failed: "bg-bad", cancelled: "bg-wait/40", skipped: "bg-wait/40",
+  done: "bg-brand", running: "bg-run", queued: "bg-wait", waiting: "bg-wait/50",
+  failed: "bg-bad", cancelled: "bg-wait/60", skipped: "bg-wait/60",
 } as const;
 
 const ago = (iso: string | null) => {
@@ -68,14 +68,21 @@ function NewJob({ games }: { games: GameEntry[] }) {
   const [tab, setTab] = useState<"video" | "practice">("video");
   const tabs = [["video", "Make a video from an idea"], ["practice", "Practice job"]] as const;
   return (
-    <Card className="p-4">
-      <div className="flex gap-1 mb-3 border-b border-line">
-        {tabs.map(([k, label]) => (
-          <button key={k} onClick={() => setTab(k)}
-            className={cn("px-3 py-1.5 text-[13px] -mb-px border-b-2", tab === k ? "border-accent text-ink font-semibold" : "border-transparent text-dim hover:text-ink")}>
-            {label}
-          </button>
-        ))}
+    <Card className="p-6 bg-[linear-gradient(160deg,#1e0d1d_0%,#160c16_55%)] border-[#2e1a2c]">
+      <div className="flex flex-wrap items-center gap-4 mb-5">
+        <Orb size={48} />
+        <div className="mr-auto">
+          <div className="font-display text-[20px] font-semibold">Hi, I'm Beera. <span className="text-brand">What should we make today?</span></div>
+          <div className="text-[13px] text-muted mt-0.5">Write the beats, and I'll do the voice, the scene, the render, the edit and the checks.</div>
+        </div>
+        <div role="tablist" className="flex rounded-full border border-line bg-bg p-1">
+          {tabs.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+              className={cn("h-9 rounded-full px-4 text-[13px] cursor-pointer", tab === k ? "bg-brand text-accent-ink font-semibold" : "text-muted hover:text-ink")}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
       {tab === "video" ? <NewVideo games={games} /> : <NewPractice games={games} />}
     </Card>
@@ -96,24 +103,24 @@ function VideoResult({ job }: { job: Job }) {
   if (!report.data) return null;
   const r = report.data;
   return (
-    <div className="mt-3 flex gap-3 items-start">
+    <div className="mt-4 flex flex-wrap gap-4 items-start rounded-3xl bg-bg/50 p-4">
       {play && video.data ? (
-        <video src={video.data} controls autoPlay className="h-[300px] rounded border border-line bg-black" />
+        <video src={video.data} controls autoPlay className="h-[320px] rounded-2xl border border-line-2 bg-black" />
       ) : (
         <button title="Play the final video" onClick={() => setPlay(true)} className="relative">
-          <Thumb job={job} rel="final/cover.jpg" className="h-[300px] aspect-[9/16] rounded border border-line object-cover bg-bg" />
-          <span className="absolute inset-0 grid place-items-center"><Play size={40} className="text-white/90 drop-shadow" /></span>
+          <Thumb job={job} rel="final/cover.jpg" className="h-[320px] aspect-[9/16] rounded-2xl border border-line-2 object-cover bg-panel-2 shadow-[0_30px_60px_-30px_rgb(255_77_157/0.6)]" />
+          <span className="absolute inset-0 grid place-items-center"><span className="grid h-14 w-14 place-items-center rounded-full bg-brand glow"><Play size={24} className="text-accent-ink ml-0.5" fill="currentColor" /></span></span>
         </button>
       )}
-      <Thumb job={job} rel="final/thumbnail.jpg" className="h-[110px] aspect-video rounded border border-line object-cover bg-bg" />
-      <div className="text-[12px] space-y-0.5 min-w-0">
-        <div className="font-semibold text-[13px] mb-1">
-          {r.passed ? <span className="text-ok">All final checks passed</span> : <span className="text-bad">Some final checks failed</span>}
+      <Thumb job={job} rel="final/thumbnail.jpg" className="h-[120px] aspect-video rounded-2xl border border-line-2 object-cover bg-panel-2" />
+      <div className="text-[12.5px] space-y-1 min-w-0 flex-1">
+        <div className="font-display font-semibold text-[15px] mb-2">
+          {r.passed ? <span className="text-brand">Every final check passed</span> : <span className="text-bad">Some final checks failed</span>}
           <span className="text-dim font-normal"> · {r.file} · {r.megabytes} MB · {r.profile} quality</span>
         </div>
         {r.checks.map((c) => (
-          <div key={c.name} className="flex gap-2">
-            <span className={c.ok ? "text-ok" : "text-bad"}>{c.ok ? "PASS" : "FAIL"}</span>
+          <div key={c.name} className="flex items-center gap-2">
+            <span className={cn("inline-flex h-5 w-12 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold", c.ok ? "bg-ok/15 text-accent-soft" : "bg-bad/15 text-bad")}>{c.ok ? "Pass" : "Fail"}</span>
             <span className="w-52 shrink-0">{c.name}</span>
             <span className="text-dim truncate">{c.detail}</span>
           </div>
@@ -128,22 +135,22 @@ function VideoResult({ job }: { job: Job }) {
 
 function StageStrip({ job, selected, onSelect }: { job: Job; selected: number | null; onSelect: (idx: number) => void }) {
   return (
-    <div className="flex gap-[3px]">
+    <div className="flex gap-1">
       {job.stages.map((s) => (
         <button
           key={s.id}
           title={`${s.title}: ${s.status}${s.note ? ` (${s.note})` : ""}`}
           onClick={() => onSelect(s.idx)}
           className={cn(
-            "relative h-6 flex-1 overflow-hidden rounded-[3px] bg-wait/40 cursor-pointer outline-offset-1",
-            selected === s.idx && "outline-2 outline-accent",
+            "relative h-8 flex-1 overflow-hidden rounded-full bg-chip cursor-pointer outline-offset-2",
+            selected === s.idx && "outline-2 outline-accent-soft",
           )}
         >
           <span
             className={cn("absolute inset-y-0 left-0 transition-[width] duration-300", SEG[s.status])}
             style={{ width: s.status === "running" ? `${Math.max(6, s.progress * 100)}%` : s.status === "waiting" ? "0%" : "100%" }}
           />
-          <span className={cn("relative text-[10px] font-semibold px-1 truncate block leading-6", ["done", "failed"].includes(s.status) || (s.status === "running" && s.progress > 0.5) ? "text-black/75" : "text-ink/75")}>
+          <span className={cn("relative text-[11px] font-semibold px-2 truncate block leading-8", ["done", "failed"].includes(s.status) || (s.status === "running" && s.progress > 0.5) ? "text-accent-ink" : "text-soft")}>
             {s.title}
           </span>
         </button>
@@ -176,7 +183,7 @@ function StageDetail({ job, stage }: { job: Job; stage: Stage }) {
   const canRetry = !["queued", "running"].includes(job.status) && before;
 
   return (
-    <div className="mt-3 rounded-md border border-line bg-bg/60 p-3">
+    <div className="mt-4 rounded-2xl border border-line bg-bg/60 p-4">
       <div className="flex items-center gap-3 flex-wrap text-[12px]">
         <span className="text-[13px] font-semibold">{stage.idx + 1}. {stage.title}</span>
         <StatusBadge status={stage.status} />
@@ -193,7 +200,7 @@ function StageDetail({ job, stage }: { job: Job; stage: Stage }) {
       </div>
       {stage.error && <div className="mt-2"><ErrorBox error={stage.error} /></div>}
       {retry.error && <div className="mt-2"><ErrorBox error={(retry.error as ApiError).error} /></div>}
-      <pre ref={box} className="mt-2 max-h-48 overflow-auto rounded bg-black/40 p-2.5 font-mono text-[11.5px] leading-relaxed text-dim whitespace-pre-wrap">
+      <pre ref={box} className="mt-3 max-h-56 overflow-auto rounded-xl bg-[#08040a] p-3 font-mono text-[11.5px] leading-relaxed text-muted whitespace-pre-wrap">
         {text || "No log yet."}
       </pre>
     </div>
@@ -209,10 +216,10 @@ function JobCard({ job }: { job: Job }) {
   const doneCount = job.stages.filter((s) => s.status === "done").length;
 
   return (
-    <Card className="p-4">
-      <div className="flex items-center gap-3 mb-3">
+    <Card className="p-5">
+      <div className="flex flex-wrap items-center gap-3 mb-4">
         <StatusBadge status={job.status} />
-        <span className="font-semibold">{job.title}</span>
+        <span className="font-display text-[15px] font-semibold">{job.title}</span>
         <span className="text-dim text-[12px]">{job.game_slug}</span>
         <span className="text-dim/70 font-mono text-[11px]">{job.id}</span>
         <span className="ml-auto text-dim text-[12px] tabular-nums">
@@ -233,6 +240,14 @@ function JobCard({ job }: { job: Job }) {
         )}
       </div>
       <StageStrip job={job} selected={selected} onSelect={(i) => setSelected(selected === i ? null : i)} />
+      {job.rework.history.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
+          {job.rework.history.map((h) => (
+            <span key={h.round}><RotateCcw size={12} className="inline -mt-0.5 mr-1 text-accent-soft" />Re-run {h.round}: the checks found <span className="text-ink">{problems(h.checks)}</span>, so <span className="text-ink">{h.target}</span> ran again</span>
+          ))}
+        </div>
+      )}
+      {job.review.status === "pending" && <div className="mt-2 text-[12.5px]"><a href="#approve" className="text-accent-soft">Waiting for your approval</a></div>}
       {active && !shown && (
         <div className="mt-2 text-[12px] text-dim">
           {active.status === "running" ? "Now" : "Stopped at"}: <span className="text-ink">{active.title}</span>
@@ -252,10 +267,10 @@ export function Jobs() {
   const games = useQuery({ queryKey: ["games"], queryFn: () => api<GameEntry[]>("GET", "/api/games") });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=50") });
   return (
-    <div className="p-6 space-y-5 max-w-[1200px]">
+    <div className="px-8 pb-10 pt-1 space-y-6 max-w-[1240px]">
       <NewJob games={games.data ?? []} />
       <div>
-        <SectionTitle>Recent jobs</SectionTitle>
+        <SectionTitle>Recent videos</SectionTitle>
         {jobs.error && <ErrorBox error={(jobs.error as ApiError).error ?? jobs.error} />}
         <div className="space-y-3">
           {(jobs.data ?? []).map((j) => <JobCard key={j.id} job={j} />)}

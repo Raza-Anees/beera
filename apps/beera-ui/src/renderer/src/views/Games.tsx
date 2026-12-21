@@ -20,7 +20,7 @@ function NewGame({ onMade }: { onMade: (slug: string) => void }) {
     onSuccess: (g) => { setName(""); setSlug(""); setTouched(false); void queryClient.invalidateQueries({ queryKey: ["games"] }); onMade(g.slug); },
   });
   return (
-    <Card className="p-4">
+    <Card className="p-6">
       <SectionTitle>New game</SectionTitle>
       <div className="space-y-2.5">
         <Field label="Name"><Input value={name} placeholder="e.g. Block World" onChange={(e) => setName(e.target.value)} /></Field>
@@ -62,10 +62,10 @@ function Editor({ slug }: { slug: string }) {
 
   return (
     <Card className="p-0 overflow-hidden">
-      <div className="flex items-center gap-1 border-b border-line px-4 h-11">
-        <span className="font-semibold mr-3 whitespace-nowrap">{p?.name ?? slug}</span>
+      <div className="flex items-center gap-2 border-b border-line px-5 h-16">
+        <span className="font-display text-[16px] font-semibold mr-3 whitespace-nowrap">{p?.name ?? slug}</span>
         {(["form", "yaml"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={cn("h-11 px-3 text-[13px] border-b-2 cursor-pointer", tab === t ? "border-accent text-ink" : "border-transparent text-dim")}>
+          <button key={t} onClick={() => setTab(t)} className={cn("h-9 rounded-full px-4 text-[13px] whitespace-nowrap cursor-pointer", tab === t ? "bg-brand text-accent-ink font-semibold" : "text-muted hover:text-ink hover:bg-panel-2")}>
             {t === "form" ? "Profile" : "YAML file"}
           </button>
         ))}
@@ -77,7 +77,7 @@ function Editor({ slug }: { slug: string }) {
       )}
 
       {tab === "form" && p && (
-        <div className="p-4 grid grid-cols-2 gap-x-6 gap-y-5 [&>section]:min-w-0">
+        <div className="p-5 grid grid-cols-2 gap-x-6 gap-y-6 [&>section]:min-w-0">
           <section className="space-y-2.5">
             <SectionTitle>Basics</SectionTitle>
             <Field label="Name"><Input value={p.name} onChange={(e) => set("name", e.target.value)} /></Field>
@@ -102,7 +102,7 @@ function Editor({ slug }: { slug: string }) {
 
           <section className="space-y-2.5">
             <SectionTitle>Audience and publishing</SectionTitle>
-            <div className="grid grid-cols-[1fr_1fr_1.5fr] gap-2.5">
+            <div className="grid grid-cols-[0.8fr_0.8fr_1.6fr] gap-2.5">
               <Field label="Age from"><Input type="number" value={p.audience.age_min} onChange={(e) => set("audience", { ...p.audience, age_min: Number(e.target.value) })} /></Field>
               <Field label="Age to"><Input type="number" value={p.audience.age_max} onChange={(e) => set("audience", { ...p.audience, age_max: Number(e.target.value) })} /></Field>
               <Field label="Made for kids">
@@ -115,7 +115,7 @@ function Editor({ slug }: { slug: string }) {
               </Field>
             </div>
             {p.audience.made_for_kids === null && (
-              <div className="flex gap-2 text-[12px] text-accent/90"><AlertTriangle size={14} className="shrink-0 mt-0.5" /> Must be decided before anything can be published.</div>
+              <div className="flex gap-2 text-[12px] text-warn"><AlertTriangle size={14} className="shrink-0 mt-0.5" /> Must be decided before anything can be published.</div>
             )}
             <div>
               <span className="block text-[12px] text-dim mb-1">Formats</span>
@@ -181,12 +181,12 @@ export function Games() {
   const [slug, setSlug] = useState<string | null>(null);
   const current = slug ?? games.data?.[0]?.slug ?? null;
   return (
-    <div className="p-6 grid grid-cols-[260px_minmax(0,1fr)] gap-5 max-w-[1300px]">
+    <div className="px-8 pb-10 pt-1 grid grid-cols-[260px_minmax(0,1fr)] gap-6 max-w-[1300px]">
       <div className="space-y-4">
-        <Card className="p-2">
+        <Card className="p-3">
           {(games.data ?? []).map((g) => (
             <button key={g.slug} onClick={() => setSlug(g.slug)}
-              className={cn("w-full text-left rounded-md px-3 py-2 cursor-pointer", current === g.slug ? "bg-panel-2" : "hover:bg-panel-2/60")}>
+              className={cn("w-full text-left rounded-2xl px-4 py-2.5 cursor-pointer", current === g.slug ? "bg-brand-soft shadow-[inset_0_0_0_1px_rgb(255_140_198/0.28)]" : "hover:bg-panel-2")}>
               <div className="text-[13px] font-medium flex items-center gap-2">
                 {g.profile?.name ?? g.slug}
                 {g.problems.length > 0 && <AlertTriangle size={13} className="text-bad" />}

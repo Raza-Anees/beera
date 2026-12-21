@@ -26,6 +26,11 @@ export const jobs = sqliteTable("jobs", {
   started_at: text("started_at"),
   finished_at: text("finished_at"),
   error_json: text("error_json"),
+  // Phase 3: your decision on the finished video, and the quality checks' re-runs
+  review_status: text("review_status").notNull().default("none"),
+  review_notes: text("review_notes").notNull().default(""),
+  reviewed_at: text("reviewed_at"),
+  rework_json: text("rework_json"),
 });
 
 export const jobStages = sqliteTable("job_stages", {

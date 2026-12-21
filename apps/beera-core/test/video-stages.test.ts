@@ -59,7 +59,7 @@ describe("script stage", () => {
 });
 
 describe("starting a video job", () => {
-  it("refuses a broken idea straight away and makes 9 stages for a good one", async () => {
+  it("refuses a broken idea straight away and makes 10 stages for a good one", async () => {
     const { Core } = await import("../src/core.ts");
     const home = tempHome();
     const core = new Core(home.dir);
@@ -69,7 +69,7 @@ describe("starting a video job", () => {
       expect(() => core.createJob({ game: "minecraft", kind: "video", format: "short_30", idea: bad }))
         .toThrow(/"banana" is not in this beat's narration/);
       const job = core.createJob({ game: "minecraft", kind: "video", format: "short_30", idea: EXAMPLE_IDEA, options: { profile: "smoke" } as never });
-      expect(job.stages.map((s) => s.name)).toEqual(["script", "voice", "sound", "scene", "render", "look", "edit", "thumbnail", "package"]);
+      expect(job.stages.map((s) => s.name)).toEqual(["script", "voice", "sound", "scene", "render", "look", "edit", "qc", "thumbnail", "package"]);
       expect(job.stages.find((s) => s.name === "render")!.pool).toBe("gpu");
       core.queue.cancel(job.id);
     } finally {

@@ -1,5 +1,55 @@
 # Changelog
 
+## Phase 3: quality checks, automatic re-runs, approval queue (2026-12-18)
+
+What works:
+- **A quality-check stage after Edit**, so a video job now has 10 stages. It runs 13 checks:
+  - the narration heard in the final mix
+  - length, frame size, frame rate
+  - H.264 + AAC SDR, bitrate
+  - −14 LUFS ±1, true peak ≤ −1 dBTP
+  - no freeze over 0.5 s, no black gap, no unplanned silence over 0.7 s
+  - text inside the safe zone
+  - every licence known
+
+  Each failed check names the stage that made the fault. Details are in docs/PHASE3.md.
+- **Automatic re-runs.** The stage at fault runs again, and so does every stage after it. The stages before it stay done.
+  - At most 2 re-runs per job. After that the job stops and waits for you.
+  - Render re-renders only the frames around a frozen or black moment.
+  - A licence problem is never re-run; it asks you.
+- **Edit now masters the loudness** (two-pass loudnorm). Package only packages, and only after the checks pass.
+- **The Approve screen.** It has:
+  - the player, with the platforms' button zones drawn on the video (hide or show them)
+  - the checks, and what Beera fixed on her own
+  - the recipe, and how it differs from the last 5 videos (fewer than 3 changes is marked "too similar")
+  - your notes, with Approve and Reject (Reject needs a reason)
+
+  The menu shows how many videos are waiting. Approving posts nothing.
+- **Test the checks on purpose:**
+  - tick *Test the checks (spoil the first edit)* in the window, or
+  - run `scripts/video-job.mjs --break silence,freeze,loudness`
+- New API routes: `GET /api/reviews`, `POST /api/jobs/:id/review`, `GET /api/jobs/:id/compare`.
+- Database migration 2 adds review and re-run fields to `jobs`.
+- **The window has the new pink and black Beera look:**
+  - Beera's glowing avatar
+  - gradient buttons, pill menus and rounded cards
+  - Sora and Inter fonts (OFL, bundled with the app)
+- **Your answers are recorded** in docs/DECISIONS.md:
+  - In the Minecraft profile: not made for kids, English, 1 long and 2 shorts a day, and the long format turned on.
+  - Ollama, not a paid API, for Phase 4.
+- **59 tests**, 12 of them new: the check rules, a broken ffmpeg clip, send-back and approval in the queue.
+
+Checked on a real job (smoke profile, job 20261218-165853-8994):
+- The first edit was spoiled on purpose with silence at 9–10.5 s, a freeze at 13.5–15 s and −12 dB of loudness.
+- The checks caught all three: 1.51 s of silence at 9.00 s, a 1.53 s freeze at 13.50 s, and −26.3 LUFS.
+- They blamed the edit and sent the job back. In re-run 1 the three planted faults were gone.
+- Re-run 2 fixed the colour range (see below). After that all 13 checks passed (−14.3 LUFS, 100% of words heard in the final mix), and the video went to the Approve screen.
+
+Found by the new checks and fixed:
+- **Every video so far had full-range colour** (`yuvj420p`). Blender's JPEG frames are full range, and that went all the way through to the final file. Phones can show such video too dark or washed out. The Phase 2 checks only read the codec names, so they missed it.
+
+  Edit now masters the picture to TV-range BT.709 as well. The check names the colour range, and a test covers it. The earlier Phase 2 test video has this fault; any new video won't.
+
 ## Phase 2 — a real short from a typed idea (2026-12-18)
 
 Works:

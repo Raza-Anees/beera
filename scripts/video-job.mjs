@@ -1,6 +1,8 @@
 // Run one video job from the command line, without the window (for testing and for the gaming PC).
 //
 //   node scripts/video-job.mjs [--idea idea.json] [--profile smoke|test|final] [--home <Beera folder>]
+//                              [--break silence,freeze,loudness,black]   (spoil the first edit, to test the checks)
+//   node scripts/video-job.mjs --resume <job id> [--home <Beera folder>]     (carry on with a stopped job)
 //
 // With no --idea it makes the built-in example ("The Last Torch"). Prints each stage as it finishes
 // and exits 0 when the final video is packaged.
@@ -22,9 +24,11 @@ const core = new Core(home);
 core.onExit = () => {};
 await core.start(0);
 const t0 = Date.now();
-const job = core.createJob({ game: arg("game", "minecraft"), kind: "video", format: arg("format", "short_30"),
-  title: idea.title.join(" "), options: { profile }, idea });
-console.log(`job ${job.id} in ${job.folder} (profile ${profile})`);
+const resume = arg("resume");
+const job = resume ? core.queue.job(resume) : core.createJob({ game: arg("game", "minecraft"), kind: "video", format: arg("format", "short_30"),
+  title: idea.title.join(" "), options: { profile, break: (arg("break", "") || "").split(",").filter(Boolean) }, idea });
+if (!job) { console.log(`no job ${resume}`); process.exit(1); }
+console.log(`job ${job.id} in ${job.folder} (${resume ? "resumed" : `profile ${profile}`})`);
 const quiet = process.argv.includes("--quiet");
 const off = core.events.on((e) => {
   if (e.type === "log" && e.job_id === job.id && !quiet) console.log(`  [${e.idx + 1}] ${e.line}`);
@@ -36,9 +40,10 @@ const end = await new Promise((resolve) => {
   const timer = setInterval(() => {
     const j = core.queue.job(job.id);
     if (j && ["done", "failed", "cancelled"].includes(j.status)) { clearInterval(timer); resolve(j); }
+    else if (j && (Date.now() - t0) % 60000 < 1000) console.log(`.. ${j.stages.map((s) => `${s.name}:${s.status}`).join(" ")}`);
   }, 1000);
 });
 off();
-console.log(`job ${end.status} in ${((Date.now() - t0) / 60000).toFixed(1)} min; folder ${path.relative(process.cwd(), end.folder)}`);
+console.log(`job ${end.status} in ${((Date.now() - t0) / 60000).toFixed(1)} min; re-runs ${JSON.stringify(end.rework)}; review ${end.review.status}; folder ${path.relative(process.cwd(), end.folder)}`);
 await core.shutdown("done");
 process.exit(end.status === "done" ? 0 : 1);

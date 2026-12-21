@@ -25,13 +25,16 @@ export class BeeraError extends Error {
   kind: Kind;
   hint: string;
   retryable: boolean;
+  /** the quality checks: re-run this earlier stage, telling it which checks failed */
+  sendBack?: { target: string; checks: string[] };
 
-  constructor(kind: Kind, message: string, opts: { hint?: string; retryable?: boolean } = {}) {
+  constructor(kind: Kind, message: string, opts: { hint?: string; retryable?: boolean; sendBack?: { target: string; checks: string[] } } = {}) {
     super(message);
     this.name = "BeeraError";
     this.kind = kind;
     this.hint = opts.hint ?? HINTS[kind];
     this.retryable = opts.retryable ?? RETRYABLE[kind];
+    this.sendBack = opts.sendBack;
   }
 
   toJSON(): StageError {
