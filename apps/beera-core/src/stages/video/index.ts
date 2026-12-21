@@ -273,13 +273,20 @@ export const look: StageFn = async (ctx) => {
  * Two-pass loudness (-14 LUFS, true peak -1.5 dBTP, AAC 48 kHz), and the picture in standard TV range
  * BT.709. Blender's JPEG frames are full range ("yuvj420p"); phones show that too dark or washed out.
  */
+/**
+ * The AAC encoder adds about 3 dB to sharp clicks (the dig and break sounds), so peaks that are fine before
+ * encoding come out over the limit. A limiter at 4x the sample rate (-3 dBFS) catches the peaks between
+ * samples too; measured on "One day house": +1.4 dBTP without it, -2.9 with it, loudness -14.6 LUFS.
+ */
+export const PEAK_GUARD = "aresample=192000,alimiter=limit=0.7:attack=1:release=50:level=disabled,aresample=48000";
+
 async function master(ctx: StageContext, src: string, out: string) {
   const norm = `loudnorm=I=${TARGET_LUFS}:TP=${TRUE_PEAK}:LRA=11`;
   const m1 = parseLoudness((await ffmpeg(ctx, ["-nostats", "-i", src, "-vn", "-af", `${norm}:print_format=json`, "-f", "null", "-"], { capture: true })).out);
   await ffmpeg(ctx, ["-y", "-loglevel", "error", "-i", src,
     "-vf", "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-crf", "16", "-preset", "medium",
     "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-af",
-    `${norm}:measured_I=${m1.lufs}:measured_TP=${m1.true_peak}:measured_LRA=${m1.lra}:measured_thresh=${m1.thresh}:offset=${m1.offset}:linear=true`,
+    `${norm}:measured_I=${m1.lufs}:measured_TP=${m1.true_peak}:measured_LRA=${m1.lra}:measured_thresh=${m1.thresh}:offset=${m1.offset}:linear=true,${PEAK_GUARD}`,
     "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]);
   ctx.log(`loudness: ${m1.lufs} LUFS before mastering, target ${TARGET_LUFS}`);
 }

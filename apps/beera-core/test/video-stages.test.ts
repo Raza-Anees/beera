@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { EXAMPLE_IDEA, GameProfile, type Job, type NewJob, type Stage } from "@beera/shared";
 import { runTool } from "../src/stages/video/proc.ts";
 import { brokenFrames, script } from "../src/stages/video/index.ts";
@@ -141,4 +141,23 @@ describe.skipIf(!python)("mc_play game rules (Python)", () => {
     const out = execFileSync(python, [test], { encoding: "utf8", timeout: 120_000 });
     expect(out).toContain("all mc_play logic checks passed");
   }, 130_000);
+});
+
+describe("mastering keeps sharp clicks under the true-peak limit", () => {
+  const hasFfmpeg = (() => { try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); return true; } catch { return false; } })();
+  it.skipIf(!hasFfmpeg)("dig and break clicks stay under -1 dBTP after AAC encoding", async () => {
+    const { PEAK_GUARD } = await import("../src/stages/video/index.ts");
+    const home = tempHome();
+    const out = path.join(home.dir, "clicks.m4a");
+    // a quiet tone with one-sample full-scale clicks every 0.1 s: the worst case for the AAC encoder
+    const src = "aevalsrc='0.2*sin(2*PI*220*t)+if(lt(mod(n\\,4800)\\,2)\\,0.9*(1-2*mod(n\\,2))\\,0)':s=48000:d=4";
+    const peakAfter = (af: string | null) => {
+      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", src, ...(af ? ["-af", af] : []), "-ar", "48000", "-c:a", "aac", "-b:a", "192k", out]);
+      const r = spawnSync("ffmpeg", ["-nostats", "-i", out, "-af", "loudnorm=print_format=json", "-f", "null", "-"], { encoding: "utf8" });
+      return Number(JSON.parse(r.stderr.match(/\{[^{}]*"input_tp"[^{}]*\}/)![0]).input_tp);
+    };
+    expect(peakAfter(null)).toBeGreaterThan(-1);       // without the guard the clicks go over the limit
+    expect(peakAfter(PEAK_GUARD)).toBeLessThanOrEqual(-1.5);
+    home.cleanup();
+  });
 });

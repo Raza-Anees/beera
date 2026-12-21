@@ -3,6 +3,7 @@
 //   node scripts/video-job.mjs [--idea idea.json] [--profile smoke|test|final] [--home <Beera folder>]
 //                              [--break silence,freeze,loudness,black]   (spoil the first edit, to test the checks)
 //   node scripts/video-job.mjs --resume <job id> [--home <Beera folder>]     (carry on with a stopped job)
+//   node scripts/video-job.mjs --resume <job id> --from edit [--home ...]  (run a stopped or failed job again from a stage)
 //
 // With no --idea it makes the built-in example ("The Last Torch"). Prints each stage as it finishes
 // and exits 0 when the final video is packaged.
@@ -28,6 +29,12 @@ const resume = arg("resume");
 const job = resume ? core.queue.job(resume) : core.createJob({ game: arg("game", "minecraft"), kind: "video", format: arg("format", "short_30"),
   title: idea.title.join(" "), options: { profile, break: (arg("break", "") || "").split(",").filter(Boolean) }, idea });
 if (!job) { console.log(`no job ${resume}`); process.exit(1); }
+// --from <stage>: run a stopped or failed job again from that stage (the ones before it stay done)
+const from = arg("from");
+if (resume && from) {
+  const st = job.stages.find((s) => s.name === from);
+  if (!st || !core.queue.retryFrom(job.id, st.idx)) { console.log(`can't run ${job.id} again from "${from}"`); process.exit(1); }
+}
 console.log(`job ${job.id} in ${job.folder} (${resume ? "resumed" : `profile ${profile}`})`);
 const quiet = process.argv.includes("--quiet");
 const off = core.events.on((e) => {
