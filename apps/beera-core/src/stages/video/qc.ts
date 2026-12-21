@@ -8,7 +8,7 @@ import { BeeraError } from "../../errors.ts";
 import type { StageFn } from "../../runner.ts";
 import { runTool } from "./proc.ts";
 import { safeZoneProblems } from "./timeline.ts";
-import { TARGET_LUFS, ffmpeg, manifestPart, need, profileOf, python, readJson, timelineOf, writeJson } from "./common.ts";
+import { TARGET_LUFS, ffmpeg, manifestPart, need, profileOf, python, readJson, shapeOf, timelineOf, writeJson } from "./common.ts";
 
 export type Span = { start: number; end: number };
 
@@ -184,7 +184,7 @@ export const qc: StageFn = async (ctx) => {
   const zone = safeZoneProblems(layout.layout, layout.boxes);
   const checks = judge({
     probe, loud, freezes, blacks, silences, mix, zone,
-    want: { w: Math.round(1080 * prof.editScale), h: Math.round(1920 * prof.editScale), fps: tl.fps, seconds: tl.durationSeconds, min: ft.min, max: ft.max },
+    want: { w: shapeOf(ctx).size[0], h: shapeOf(ctx).size[1], fps: tl.fps, seconds: tl.durationSeconds, min: ft.min, max: ft.max },
     blame: {
       freeze: blameSpans(freezes, up.map((u) => ({ stage: u.stage, spans: u.freezes })), "edit"),
       black: blameSpans(blacks, up.map((u) => ({ stage: u.stage, spans: u.blacks })), "edit"),

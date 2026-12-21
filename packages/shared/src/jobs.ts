@@ -56,7 +56,9 @@ export const NewJob = z.object({
     trends: z.string().max(2000).default(""),
     // video jobs from an approved idea: the model writes the shot list in the script stage
     from_idea: z.string().default(""),
-  }).default({ seconds: 40, fail_once: "", profile: "test", break: [], count: 10, notes: "", trends: "", from_idea: "" }),
+    // Phase 8: made by the daily plan; its GPU stages wait for the night window in Settings
+    night: z.boolean().default(false),
+  }).default({ seconds: 40, fail_once: "", profile: "test", break: [], count: 10, notes: "", trends: "", from_idea: "", night: false }),
   // video jobs: the idea, checked against the Idea rules by the script stage
   idea: z.unknown().optional(),
 });
@@ -116,6 +118,7 @@ export const Job = z.object({
   stages: z.array(Stage).default([]),
   review: Review.default({ status: "none", notes: "", at: null }),
   rework: Rework.default({ rounds: 0, history: [] }),
+  night: z.boolean().default(false),
 });
 export type Job = z.infer<typeof Job>;
 

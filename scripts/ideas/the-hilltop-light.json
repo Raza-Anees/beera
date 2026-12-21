@@ -1,0 +1,726 @@
+{
+  "title": [
+    "THE HILLTOP",
+    "LIGHT"
+  ],
+  "subtitle": "a long Minecraft story",
+  "mood": "warm",
+  "look": "vivid",
+  "seed": 41,
+  "thumb": [
+    "ONE HILL.",
+    "ONE LIGHT."
+  ],
+  "thumb_beat": 20,
+  "end_card": [
+    "LIGHT THE WAY",
+    "FOR SOMEONE"
+  ],
+  "description": "Steve decides the dark hill behind his house needs a light, and spends a whole night finding out why nobody built one before.",
+  "tags": [
+    "minecraft",
+    "minecraft animation",
+    "minecraft story",
+    "steve"
+  ],
+  "beats": [
+    {
+      "label": "THE HILL",
+      "text": "Behind Steve's little house there was a hill, and every evening the sun went down behind it and left the whole valley in the dark.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "steve",
+          "action": "idle",
+          "time": "sunset"
+        }
+      ]
+    },
+    {
+      "text": "Steve had lived there for a long time, and he had a rule. When the sun touched the hill, he went inside and shut the door.",
+      "shots": [
+        {
+          "camera": "push_in",
+          "subject": "steve",
+          "action": "look",
+          "time": "sunset"
+        }
+      ]
+    },
+    {
+      "text": "It was a good rule. It had kept him safe for three hundred nights in a row, which is a lot of nights for one person.",
+      "shots": [
+        {
+          "camera": "orbit",
+          "subject": "steve",
+          "action": "idle",
+          "time": "sunset"
+        }
+      ]
+    },
+    {
+      "text": "But tonight, standing at his window, he saw something new. Far away, on the other side of the valley, a tiny light was moving.",
+      "shots": [
+        {
+          "camera": "over_shoulder",
+          "subject": "steve",
+          "action": "look",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "text": "Somebody was out there in the dark, walking home late, with nothing but a torch and a lot of hope.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "none",
+          "action": "idle",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "text": "Steve watched the little light wobble along the river. Then it stopped. Then it went out, and the valley was black again.",
+      "shots": [
+        {
+          "camera": "close",
+          "subject": "steve",
+          "action": "look",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "blink",
+          "word": "out"
+        }
+      ]
+    },
+    {
+      "text": "He did not sleep much that night. He kept thinking about that light, and about how dark the valley was without it.",
+      "shots": [
+        {
+          "camera": "low",
+          "subject": "steve",
+          "action": "idle",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "label": "THE PLAN",
+      "text": "In the morning Steve made a new plan. If people got lost in his valley, then the valley needed a light that never went out.",
+      "shots": [
+        {
+          "camera": "push_in",
+          "subject": "steve",
+          "action": "idle",
+          "time": "dawn"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "sunrise",
+          "word": "morning"
+        }
+      ]
+    },
+    {
+      "text": "And the best place for a light was the top of the hill, where everybody for miles around would be able to see it.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "steve",
+          "action": "look",
+          "time": "day"
+        }
+      ]
+    },
+    {
+      "text": "So he packed his things. One stone pickaxe, a stack of cobblestone, some bread, and every single torch he owned.",
+      "shots": [
+        {
+          "camera": "close",
+          "subject": "steve",
+          "action": "idle",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "place",
+          "word": "stack"
+        }
+      ]
+    },
+    {
+      "text": "He counted them twice. Sixty four torches. That felt like a lot of torches, right up until he looked at the size of the hill.",
+      "shots": [
+        {
+          "camera": "low",
+          "subject": "steve",
+          "action": "look",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "count",
+          "word": "Sixty"
+        }
+      ]
+    },
+    {
+      "text": "The walk up took most of the morning. The grass got thinner, the stone got steeper, and the house got smaller behind him.",
+      "shots": [
+        {
+          "camera": "track",
+          "subject": "steve",
+          "action": "walk",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "step",
+          "word": "walk"
+        }
+      ]
+    },
+    {
+      "text": "Halfway up he stopped to eat some bread and look back at the valley. From up here it looked tiny and very, very green.",
+      "shots": [
+        {
+          "camera": "over_shoulder",
+          "subject": "steve",
+          "action": "idle",
+          "time": "day"
+        }
+      ]
+    },
+    {
+      "text": "A cow was standing on a ledge nearby, chewing grass and watching him. Steve waved at it. The cow did not wave back.",
+      "shots": [
+        {
+          "camera": "orbit",
+          "subject": "steve",
+          "action": "wave",
+          "time": "day"
+        }
+      ]
+    },
+    {
+      "text": "Then he kept climbing, one block at a time, until there was no more hill left to climb, only sky.",
+      "shots": [
+        {
+          "camera": "track",
+          "subject": "steve",
+          "action": "hop",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "hop",
+          "word": "block"
+        }
+      ]
+    },
+    {
+      "label": "THE TOP",
+      "text": "The top of the hill was flat and windy and completely empty. No trees, no houses, nothing but Steve and a very good view.",
+      "shots": [
+        {
+          "camera": "orbit",
+          "subject": "steve",
+          "action": "look",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh",
+          "word": "windy"
+        }
+      ]
+    },
+    {
+      "text": "He started with the base. A wide square of cobblestone, so the tower would not wobble when the wind came at night.",
+      "shots": [
+        {
+          "camera": "top",
+          "subject": "steve",
+          "action": "idle",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "place",
+          "word": "square"
+        }
+      ]
+    },
+    {
+      "text": "He placed the first block, then the next, and the next, and the clicking of stone on stone was the only sound on the hill.",
+      "shots": [
+        {
+          "camera": "close",
+          "subject": "steve",
+          "action": "idle",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "place",
+          "word": "clicking"
+        }
+      ]
+    },
+    {
+      "text": "Then he built up. Block on block on block, until his arms were tired and the tower was taller than any tree in the valley.",
+      "shots": [
+        {
+          "camera": "low",
+          "subject": "steve",
+          "action": "hop",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "place",
+          "word": "Block"
+        },
+        {
+          "type": "thud",
+          "word": "tired"
+        }
+      ]
+    },
+    {
+      "text": "At the very top he left a little room with open sides, so the light could shine out in every direction at once.",
+      "shots": [
+        {
+          "camera": "push_in",
+          "subject": "steve",
+          "action": "look",
+          "time": "sunset"
+        }
+      ]
+    },
+    {
+      "text": "By the time it was finished, the sun was already low again. Steve looked at it, and for once he did not go home.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "steve",
+          "action": "idle",
+          "time": "sunset"
+        }
+      ]
+    },
+    {
+      "label": "THE NIGHT",
+      "text": "Instead he climbed the tower, sat down at the top, and started placing torches around the edge, one by one, as the sky went dark.",
+      "shots": [
+        {
+          "camera": "close",
+          "subject": "steve",
+          "action": "idle",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "flame",
+          "word": "torches"
+        }
+      ]
+    },
+    {
+      "text": "Ten torches. Twenty torches. The little room started to glow, and the glow spilled down the sides of the hill.",
+      "shots": [
+        {
+          "camera": "orbit",
+          "subject": "steve",
+          "action": "look",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "flame",
+          "word": "Twenty"
+        },
+        {
+          "type": "chime",
+          "word": "glow"
+        }
+      ]
+    },
+    {
+      "text": "That was when Steve heard the first groan. Down at the bottom of the hill, something had noticed the light too.",
+      "shots": [
+        {
+          "camera": "over_shoulder",
+          "subject": "steve",
+          "action": "look",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "groan",
+          "word": "groan"
+        }
+      ]
+    },
+    {
+      "text": "It was Gary. Of course it was Gary. Gary the zombie, who had been trying to visit Steve's house for three hundred nights.",
+      "shots": [
+        {
+          "camera": "low",
+          "subject": "zombie",
+          "action": "walk",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "sting",
+          "word": "Gary"
+        }
+      ]
+    },
+    {
+      "text": "Gary started to climb. Zombies are not good climbers, but Gary had all night, and he was very, very determined.",
+      "shots": [
+        {
+          "camera": "track",
+          "subject": "zombie",
+          "action": "walk",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "step",
+          "word": "climb"
+        }
+      ]
+    },
+    {
+      "text": "Every few blocks Gary slipped and slid back down a little, and every time he groaned and started again, just a bit slower.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "zombie",
+          "action": "walk",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "groan",
+          "word": "groaned"
+        }
+      ]
+    },
+    {
+      "text": "Steve looked at his torches, then at Gary, then at his torches again. He had forty left, and a very new problem.",
+      "shots": [
+        {
+          "camera": "close",
+          "subject": "steve",
+          "action": "look",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "label": "UH OH",
+      "text": "Then a second sound came, a soft hiss, from somewhere much closer. Steve knew that sound. Everybody knows that sound.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "creeper",
+          "action": "walk",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "sizzle",
+          "word": "hiss"
+        }
+      ]
+    },
+    {
+      "text": "A creeper was walking slowly around the base of his brand new tower, looking at it the way you look at a cake.",
+      "shots": [
+        {
+          "camera": "orbit",
+          "subject": "creeper",
+          "action": "walk",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "text": "Steve did the only thing he could think of. He stood up as tall as he could, and he did not move a single muscle.",
+      "shots": [
+        {
+          "camera": "push_in",
+          "subject": "steve",
+          "action": "idle",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "text": "The creeper walked around once. It walked around twice. Then it wandered away into the dark, looking for some other cake.",
+      "shots": [
+        {
+          "camera": "top",
+          "subject": "creeper",
+          "action": "walk",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "safe",
+          "word": "wandered"
+        }
+      ]
+    },
+    {
+      "text": "Steve let out the longest breath of his whole life, and went straight back to placing torches, a little faster this time.",
+      "shots": [
+        {
+          "camera": "close",
+          "subject": "steve",
+          "action": "idle",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "flame",
+          "word": "torches"
+        }
+      ]
+    },
+    {
+      "text": "Somewhere below, Gary had got a little higher. Steve could see his green face in the edge of the torchlight now.",
+      "shots": [
+        {
+          "camera": "low",
+          "subject": "zombie",
+          "action": "look",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "label": "THE LIGHT",
+      "text": "Fifty torches. Sixty torches. And then the last one, number sixty four, right in the middle of the floor.",
+      "shots": [
+        {
+          "camera": "low",
+          "subject": "steve",
+          "action": "look",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "count",
+          "word": "Fifty"
+        },
+        {
+          "type": "flame",
+          "word": "last"
+        }
+      ]
+    },
+    {
+      "text": "The tower lit up like a star. You could see it from the river, from the forest, from the far side of the valley.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "none",
+          "action": "idle",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "riser",
+          "word": "star"
+        }
+      ]
+    },
+    {
+      "text": "Down below, Gary stopped climbing. He looked up at all that light, and for the first time in three hundred nights, he backed away.",
+      "shots": [
+        {
+          "camera": "low",
+          "subject": "zombie",
+          "action": "look",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "text": "And far across the valley, a tiny light appeared by the river. Somebody was out there, walking home late again.",
+      "shots": [
+        {
+          "camera": "over_shoulder",
+          "subject": "steve",
+          "action": "look",
+          "time": "night"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "chime",
+          "word": "tiny"
+        }
+      ]
+    },
+    {
+      "text": "This time the little light did not stop, and it did not go out. It turned, slowly, and started walking towards the hill.",
+      "shots": [
+        {
+          "camera": "push_in",
+          "subject": "steve",
+          "action": "look",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "text": "Steve watched it the whole way. Along the river, through the trees, up past the spot where he had eaten his bread.",
+      "shots": [
+        {
+          "camera": "orbit",
+          "subject": "steve",
+          "action": "idle",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "text": "When it reached the bottom of the hill, the light waved at him. Steve waved back as hard as he could.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "steve",
+          "action": "wave",
+          "time": "night"
+        }
+      ]
+    },
+    {
+      "label": "MORNING",
+      "text": "By the time the sun came up, the walker was home safe, and Gary was hiding in the shade with a very grumpy face.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "steve",
+          "action": "idle",
+          "time": "dawn",
+          "lapse": true
+        }
+      ],
+      "sfx": [
+        {
+          "type": "sunrise",
+          "word": "sun"
+        }
+      ]
+    },
+    {
+      "text": "Steve climbed down his tower with empty pockets and very tired legs. He had not slept at all, and he did not mind.",
+      "shots": [
+        {
+          "camera": "track",
+          "subject": "steve",
+          "action": "walk",
+          "time": "day"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "step",
+          "word": "climbed"
+        }
+      ]
+    },
+    {
+      "text": "At the bottom of the hill he turned around and looked back up. In the daylight it was just a plain stone tower.",
+      "shots": [
+        {
+          "camera": "low",
+          "subject": "steve",
+          "action": "look",
+          "time": "day"
+        }
+      ]
+    },
+    {
+      "text": "No glow, no stars, no magic. Just a pile of cobblestone with a little room on top, sitting quietly in the sun.",
+      "shots": [
+        {
+          "camera": "wide",
+          "subject": "none",
+          "action": "idle",
+          "time": "day"
+        }
+      ]
+    },
+    {
+      "text": "But he knew what it would look like tonight, and tomorrow night, and every night after that, for anybody walking home late.",
+      "shots": [
+        {
+          "camera": "push_in",
+          "subject": "steve",
+          "action": "idle",
+          "time": "sunset"
+        }
+      ]
+    },
+    {
+      "text": "So Steve made himself a new rule. When the sun touches the hill, somebody has to go and light the tower.",
+      "shots": [
+        {
+          "camera": "close",
+          "subject": "steve",
+          "action": "look",
+          "time": "sunset"
+        }
+      ]
+    },
+    {
+      "text": "And then, because he was Steve, he went home, ate a lot of bread, and slept until the sun went down again.",
+      "shots": [
+        {
+          "camera": "orbit",
+          "subject": "steve",
+          "action": "wave",
+          "time": "sunset"
+        }
+      ],
+      "sfx": [
+        {
+          "type": "chime",
+          "word": "slept"
+        }
+      ]
+    }
+  ]
+}

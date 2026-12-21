@@ -11,6 +11,10 @@ const Root = () => (
       defaultProps={empty}
       calculateMetadata={({ props }) => (props.timeline
         ? { durationInFrames: props.timeline.frames, fps: props.timeline.fps } : {})} />
+    <Composition id="Long" component={Short} width={1920} height={1080} fps={30} durationInFrames={9000}
+      defaultProps={empty}
+      calculateMetadata={({ props }) => (props.timeline
+        ? { durationInFrames: props.timeline.frames, fps: props.timeline.fps } : {})} />
     <Still id="Thumb" component={Poster} width={1280} height={720} defaultProps={{ ...empty, tall: false }} />
     <Still id="Cover" component={Poster} width={1080} height={1920} defaultProps={{ ...empty, tall: true }} />
   </>

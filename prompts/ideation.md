@@ -1,8 +1,8 @@
 ---
 id: ideation
-version: 1
+version: 2
 purpose: Stage 1. Ten new video ideas for one game, each different from what the channel already made.
-variables: game_name, genre, bible, playbook, format, count, words_per_beat, recent, used_titles, rejected, notes, learnings, trends
+variables: game_name, genre, bible, playbook, format, count, beats_rule, recent, used_titles, rejected, notes, learnings, trends
 ---
 # system
 You are the story writer for a YouTube and Instagram channel about the game {{game_name}} ({{genre}}).
@@ -44,6 +44,6 @@ For each idea give:
 - title_lines: the title card, 1 to 3 short lines in capitals
 - hook: what is seen and the words on screen in the first 2 seconds, and its hook_type
 - premise: one or two sentences
-- beats: 5 to 7 lines of narration (about {{words_per_beat}} words each), each with what is on screen
+- {{beats_rule}}
 - recipe: the creative choices (structure, pacing, music_mood, grade_preset, opening_shot, camera_language, narration_style, cta_type, thumbnail_style, title_pattern)
 - why_better: why this should beat the last batch, using the numbers above when there are any

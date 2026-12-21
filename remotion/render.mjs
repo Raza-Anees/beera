@@ -10,6 +10,7 @@
 //   safe        safe-zone fractions (layout.js)
 //   out         output file (video) or folder (stills / frames)
 //   concurrency how many frames at once
+//   composition "Short" (1080x1920, the default) or "Long" (1920x1080)
 // Talks back with @@PROGRESS / @@RESULT / @@ERROR lines like the Python steps.
 import fs from "node:fs";
 import path from "node:path";
@@ -34,7 +35,7 @@ async function main() {
   const props = { timeline, files: job.files, safe: job.safe };
 
   if (job.mode === "video") {
-    const composition = await selectComposition({ serveUrl, id: "Short", inputProps: props });
+    const composition = await selectComposition({ serveUrl, id: job.composition ?? "Short", inputProps: props });
     const L = layout(composition.width, composition.height, job.safe);
     let shown = -1;
     const t1 = Date.now();
@@ -59,7 +60,7 @@ async function main() {
   }
 
   if (job.mode === "frames") {
-    const composition = await selectComposition({ serveUrl, id: "Short", inputProps: { ...props, preview: !!job.files.preview } });
+    const composition = await selectComposition({ serveUrl, id: job.composition ?? "Short", inputProps: { ...props, preview: !!job.files.preview } });
     const out = [];
     for (const sec of job.at) {
       const file = path.join(job.out, `edit_${sec.toFixed(1).padStart(5, "0")}.jpg`);

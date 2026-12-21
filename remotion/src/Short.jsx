@@ -91,12 +91,14 @@ const Labels = ({ t, sentences, box }) => {
 };
 
 const Rain = ({ frame, strength }) => {
+  const { width, height } = useVideoConfig();
   if (strength <= 0.02) return null;
+  const n = Math.round(70 * Math.max(1, width / 1080));
   const drops = [];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < n; i++) {
     const speed = 46 + rand(i) * 30;
-    const x = rand(i + 100) * 1180 - 50 + ((frame * 5) % 60);
-    const y = ((rand(i + 200) * 2100 + frame * speed) % 2100) - 120;
+    const x = rand(i + 100) * (width + 100) - 50 + ((frame * 5) % 60);
+    const y = ((rand(i + 200) * (height + 180) + frame * speed) % (height + 180)) - 120;
     drops.push(<div key={i} style={{ position: "absolute", left: x, top: y, width: 4, height: 70 + rand(i + 300) * 60,
       borderRadius: 2, background: "rgba(205,225,255,0.9)", opacity: (0.25 + rand(i + 400) * 0.35) * strength,
       transform: "rotate(7deg)" }} />);

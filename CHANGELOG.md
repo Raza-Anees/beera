@@ -1,5 +1,34 @@
 # Changelog
 
+## Phase 8: scale (2026-12-21)
+
+What works (details in docs/PHASE8.md):
+- **Long format.** 5-10 min, 1920×1080, up to 120 beats, at least about 1,050 words.
+  - The script and voice stages stop a story that is too short instead of padding it with silence.
+  - Wide captions, title and end card, a `Long` Remotion composition, and the QC size check.
+  - No #shorts, and YouTube chapters from the beat labels.
+  - Prompts `ideation@2` and `script@2`.
+  - An original 48-beat example: `scripts/ideas/the-hilltop-light.json`.
+- **Daily plan** (off by default).
+  - For every game, from its `schedule`: per format the largest rule counts, and weekly rules are spread over the week. It makes the oldest approved ideas into **night** jobs.
+  - When fewer than 3 days of ideas are ahead, it starts a batch of 10 ideas.
+  - Each day is recorded in `plan_days`, and running it again makes nothing twice.
+- **Night window** (01:00-09:00). The GPU takes planned jobs only then; your own jobs run at once. **Render now** lets a planned one go early.
+- **Disk clean-up** (off by default).
+  - It cleans only old, decided video jobs.
+  - It keeps final/ and every .json (the timeline included), and deletes renders, frames and sound files.
+  - Preview first, then a second click. Hard-linked files are not counted as freed.
+- **Daily database backup** (on): `data/backups/beera-YYYY-MM-DD.db`, the newest 14 kept.
+- **Plan screen.** Plan, night window, today per game and format, ideas ready, waiting night jobs, disk, clean-up and backups.
+- **Database migration 6** (`jobs.night`, `plan_days`).
+- **Fixed, found by the real long run:** the "low" camera angle stood still in long shots; it now drifts. The camera could end up inside a character it wasn't filming; it now keeps 2.2 m clear. And the render reused frames of an older scene after the scene was built again; it now checks what the frames were made from.
+- **105 tests.**
+
+Not done yet:
+- Batch ideation and idea-to-shot-list wait for Ollama on the gaming PC.
+- Minecraft is still the only game profile.
+- A final-quality long render is a gaming-PC job.
+
 ## Phase 7: improvement proposals (2026-12-18)
 
 What works (details in docs/PHASE7.md):

@@ -5,8 +5,9 @@ import { metadataFromModel, shotListFromIdea } from "../../creative.ts";
 import { GATE, closestTitle, hamming, phash } from "../../uniqueness.ts";
 import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync, fstatSync } from "node:fs";
 import os from "node:os";
+import { createHash } from "node:crypto";
 import path from "node:path";
-import { Idea, FORMAT_TIMING, VideoMetadata, maxWords, wordCount, slugify, type Fault, type Warning } from "@beera/shared";
+import { Idea, FORMAT_TIMING, BEAT_LIMIT, VideoMetadata, maxWords, minWords, wordCount, slugify, type Fault, type FormatName, type Warning } from "@beera/shared";
 import { readFileSync } from "node:fs";
 import { BeeraError } from "../../errors.ts";
 import type { StageContext, StageFn } from "../../runner.ts";
@@ -14,7 +15,7 @@ import { runTool } from "./proc.ts";
 import { buildTimeline, toSrt, type VoiceResult } from "./timeline.ts";
 import { qc, parseLoudness, type Span } from "./qc.ts";
 import {
-  PROFILES, VIDEO_FPS, TARGET_LUFS, TRUE_PEAK, readJson, writeJson, profileOf, prev, need, place,
+  PROFILES, VIDEO_FPS, TARGET_LUFS, TRUE_PEAK, readJson, writeJson, profileOf, shapeOf, prev, need, place,
   timelineOf, python, blender, ffmpeg, node, texturesDir, manifestPart,
 } from "./common.ts";
 
@@ -30,9 +31,9 @@ export const script: StageFn = async (ctx) => {
     throw new BeeraError("bad_input", `The idea has problems:\n${lines.join("\n")}`);
   }
   const idea = r.data;
-  const format = ctx.job.format;
+  const format = ctx.job.format as FormatName;
   const ft = FORMAT_TIMING[format];
-  if (!ft) throw new BeeraError("bad_input", `The ${format} format is not built yet; Phase 2 makes short_30 and short_60.`);
+  if (!ft) throw new BeeraError("bad_input", `Beera does not know the ${format} format.`);
   const game = ctx.env.game(ctx.job.game_slug);
   if (!game) throw new BeeraError("bad_input", `The game "${ctx.job.game_slug}" has no valid profile.`);
   if (idea.template === "mc_world" && !/minecraft/i.test(`${game.name} ${game.slug}`)) {
@@ -42,6 +43,9 @@ export const script: StageFn = async (ctx) => {
   const words = wordCount(idea);
   const limit = maxWords(format, idea.beats.length, idea.voice_speed);
   if (words > limit) problems.push(`The narration has ${words} words; about ${limit} fit in ${ft.duration} seconds. Cut ${words - limit}.`);
+  const least = minWords(format, idea.voice_speed);
+  if (words < least) problems.push(`The narration has ${words} words; a ${format} video needs at least ${ft.min} seconds, about ${least} words. Add ${least - words}.`);
+  if (idea.beats.length > BEAT_LIMIT[format]) problems.push(`${idea.beats.length} beats is too many for ${format}: at most ${BEAT_LIMIT[format]}.`);
   // honest footage: show the game as it is
   idea.beats.forEach((b, i) => b.shots.forEach((s, k) => {
     if (s.subject === "zombie" && s.time === "day" && s.weather !== "rain") {
@@ -75,6 +79,12 @@ export const voice: StageFn = async (ctx) => {
   }, [0, 0.95]);
   const v = readJson(need(path.join(ctx.dir, "voice.json"), "voice.json")) as VoiceResult;
   const tl = buildTimeline(idea, ctx.job.format as "short_30", v, VIDEO_FPS);
+  // a long video must really reach its shortest length; padding minutes of silence is not a video
+  const spoken = v.sentences.at(-1)?.end ?? 0;
+  if (ft.landscape && spoken + ft.tail < ft.min - 1) {
+    const more = Math.ceil((ft.min - ft.tail - spoken) * 3.6);
+    throw new BeeraError("bad_input", `The narration lasts ${spoken.toFixed(0)}s; a long video needs at least ${ft.min}s. Add about ${more} words.`, { retryable: false });
+  }
   writeJson(path.join(ctx.dir, "timeline.json"), tl);
   ctx.log(`video length ${tl.durationSeconds}s, ${tl.shots.length} shots, ${tl.events.length} sound cues, end card at ${tl.endCardAt}s`);
   return { narration: "narration.wav", timeline: "timeline.json", match: r.match, duration: tl.durationSeconds, shots: tl.shots.length,
@@ -115,10 +125,10 @@ async function ensureTextures(ctx: StageContext) {
 export const scene: StageFn = async (ctx) => {
   await ensureTextures(ctx);
   const { file, tl } = timelineOf(ctx);
-  const prof = profileOf(ctx);
+  const shape = shapeOf(ctx);
   const stills = [...new Set(tl.shots.map((s) => Math.round(((s.start + s.end) / 2) * 100) / 100))].slice(0, 12);
   const r = await blender(ctx, "scene.py", {
-    template: tl.template, timeline: file, render: prof.render, stills, preview_res: prof.preview,
+    template: tl.template, timeline: file, render: shape.render, stills, preview_res: shape.preview,
   }, [0, 0.98]);
   need(path.join(ctx.dir, "scene.blend"), "scene.blend");
   const sm = readJson(path.join(ctx.dir, "scene_manifest.json"));
@@ -131,6 +141,20 @@ export const scene: StageFn = async (ctx) => {
 };
 
 // ---------------------------------------------------------------- 5. render
+/**
+ * What the frames on disk were made from: the timeline, the frame size and Blender's scripts. When any of it changes
+ * (the scene was built again, a template changed), the old frames are not reused: a render picks up where it stopped
+ * only when it would draw the same pictures.
+ */
+export function framesRecipe(repo: string, timelineFile: string, render: unknown) {
+  const h = createHash("sha256");
+  h.update(readFileSync(timelineFile)).update(JSON.stringify(render));
+  const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith(".py") && !e.name.startsWith("test_") ? [path.join(d, e.name)] : []);
+  for (const f of walk(path.join(repo, "blender")).sort()) h.update(path.relative(repo, f)).update(readFileSync(f));
+  return h.digest("hex").slice(0, 16);
+}
+
 /** A JPEG cut off by a crash has no end marker; such frames are removed and rendered again. */
 export function brokenFrames(dir: string) {
   if (!existsSync(dir)) return [];
@@ -159,6 +183,15 @@ export const render: StageFn = async (ctx) => {
   const fps = prof.render.fps;
   const frames = Math.round(tl.durationSeconds * fps);
   const framesDir = path.join(ctx.dir, "frames");
+  const recipe = framesRecipe(ctx.env.repo, file, shapeOf(ctx).render);
+  const stamp = path.join(framesDir, "made-from.txt");
+  if (existsSync(framesDir) && (existsSync(stamp) ? readFileSync(stamp, "utf8").trim() : "") !== recipe) {
+    const old = readdirSync(framesDir).filter((n) => /^f_\d+\.jpg$/.test(n));
+    for (const n of old) rmSync(path.join(framesDir, n), { force: true });
+    if (old.length) ctx.log(`the scene changed since the ${old.length} frame(s) on disk were made; they are rendered again`);
+  }
+  mkdirSync(framesDir, { recursive: true });
+  writeFileSync(stamp, recipe);
   const broken = brokenFrames(framesDir);
   for (const f of broken) rmSync(f, { force: true });
   if (broken.length) ctx.log(`removed ${broken.length} unfinished frame(s) left by a stop; they are rendered again`);
@@ -181,7 +214,7 @@ export const render: StageFn = async (ctx) => {
     ctx.log(`re-run ${last.round}: the checks found ${last.checks.join(", ")}; removed ${n} frame(s) so they are rendered again`);
   }
   const r = await blender(ctx, "render.py", {
-    template: tl.template, timeline: file, render: prof.render, frames_dir: framesDir, frames,
+    template: tl.template, timeline: file, render: shapeOf(ctx).render, frames_dir: framesDir, frames,
   }, [0, 0.9]);
 
   const have = readdirSync(framesDir).filter((n) => /^f_\d+\.jpg$/.test(n)).length;
@@ -200,7 +233,7 @@ export const render: StageFn = async (ctx) => {
     mkdirSync(path.join(ctx.env.home, "data"), { recursive: true });
     appendFileSync(path.join(ctx.env.home, "data", "render-times.jsonl"), JSON.stringify({
       at: new Date().toISOString(), job: ctx.job.id, profile: ctx.input.options?.profile ?? "test", host: os.hostname(),
-      engine: prof.render.engine, res: prof.render.res, samples: prof.render.samples, frames: r.rendered,
+      engine: prof.render.engine, res: shapeOf(ctx).render.res, samples: prof.render.samples, frames: r.rendered, format: ctx.job.format,
       seconds_per_frame: r.seconds_per_frame, gpu: r.render?.gpu ?? r.render?.device ?? null,
     }) + "\n");
   }
@@ -298,7 +331,7 @@ export const edit: StageFn = async (ctx) => {
   const s = ctx.env.settings();
   const prof = profileOf(ctx);
   const r = await node(ctx, {
-    mode: "video", public_dir: pub, timeline: file, safe: s.safe_zone, scale: prof.editScale,
+    mode: "video", composition: shapeOf(ctx).composition, public_dir: pub, timeline: file, safe: s.safe_zone, scale: prof.editScale,
     files: { video: "scene.mp4", narration: "narration.wav", music: "music.wav", sfx: "sfx.wav" },
     out: path.join(ctx.dir, "edit_raw.mp4"), concurrency: s.edit_concurrency || Math.max(2, os.cpus().length - 2),
   }, [0, 0.85]);
@@ -324,7 +357,7 @@ export const thumbnail: StageFn = async (ctx) => {
   const { file, tl } = timelineOf(ctx);
   const prof = profileOf(ctx);
   const b = await blender(ctx, "hero.py", {
-    template: tl.template, timeline: file, render: prof.render, hero_samples: prof.hero.samples,
+    template: tl.template, timeline: file, render: shapeOf(ctx).render, hero_samples: prof.hero.samples,
     heroes: [
       { kind: "wide", res: prof.hero.wide, out: path.join(ctx.dir, "thumb_bg.jpg") },
       { kind: "tall", res: prof.hero.tall, out: path.join(ctx.dir, "cover_bg.jpg") },
@@ -341,6 +374,24 @@ export const thumbnail: StageFn = async (ctx) => {
 };
 
 // ---------------------------------------------------------------- 10. titles and tags (Phase 4)
+const clockOf = (s: number) => {
+  const t = Math.max(0, Math.floor(s));
+  const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60;
+  return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(sec).padStart(2, "0")}`;
+};
+const titleWords = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+
+/** YouTube chapter lines ("0:00 Intro") from the labelled beats; [] when there are too few to count. */
+export function chapters(sentences: { start: number; label?: string | null }[]) {
+  const out: { t: number; name: string }[] = [{ t: 0, name: sentences[0]?.label ? titleWords(sentences[0].label) : "Intro" }];
+  for (const s of sentences.slice(1)) {
+    if (!s.label) continue;
+    if (s.start - out[out.length - 1]!.t < 10) continue;
+    out.push({ t: s.start, name: titleWords(s.label) });
+  }
+  return out.length >= 3 ? out.map((c) => `${clockOf(c.t)} ${c.name}`) : [];
+}
+
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 
 /** 64-bit perceptual hash of a picture (ffmpeg shrinks it to 32x32 grey). */
@@ -353,11 +404,12 @@ async function pictureHash(ctx: StageContext, file: string) {
 }
 
 /** The words a typed idea already has, in the same shape the model writes. */
-function metadataFromIdea(idea: Idea, game: NonNullable<ReturnType<StageContext["env"]["game"]>>): VideoMetadata {
+function metadataFromIdea(idea: Idea, game: NonNullable<ReturnType<StageContext["env"]["game"]>>, format = "short_30"): VideoMetadata {
   const base = (game.hashtags_base ?? []).map((h) => (h.startsWith("#") ? h : `#${h}`));
-  const hashtags = [...new Set([...base, "#shorts"])];
+  const long = FORMAT_TIMING[format as FormatName]?.landscape ?? false;
+  const hashtags = [...new Set([...base, ...(long ? [] : ["#shorts"])])];
   const title = titleCase(idea.title.join(" ")).slice(0, 100);
-  const about = idea.description || `${title}: a short ${game.name} story.`;
+  const about = idea.description || `${title}: a ${long ? "" : "short "}${game.name} story.`;
   const description = [about, game.cta ?? "", hashtags.join(" ")].filter(Boolean).join("\n\n");
   const tags = [...new Set([...idea.tags, ...base.map((h) => h.slice(1))])].slice(0, 15);
   return VideoMetadata.parse({
@@ -385,7 +437,14 @@ export const metadata: StageFn = async (ctx) => {
     const r = await metadataFromModel(ctx, { narration, title_card: idea.title.join(" "), game, used });
     meta = r.metadata; source = "language model"; by = { prompt: r.prompt, model: r.model, tries: r.tries };
   } else {
-    meta = metadataFromIdea(idea, game); source = "typed idea";
+    meta = metadataFromIdea(idea, game, ctx.job.format); source = "typed idea";
+  }
+
+  // a long video gets YouTube chapters from its labelled beats (YouTube needs 0:00, 3 or more, 10 s apart)
+  if (FORMAT_TIMING[ctx.job.format as FormatName]?.landscape) {
+    const { tl } = timelineOf(ctx);
+    const ch = chapters(tl.sentences);
+    if (ch.length) meta.youtube.description = `${meta.youtube.description}\n\nChapters\n${ch.join("\n")}`.slice(0, 5000);
   }
 
   // checks before posting: these warn on the Approve screen, you decide

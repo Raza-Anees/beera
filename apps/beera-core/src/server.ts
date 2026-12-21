@@ -187,6 +187,23 @@ export function createServer(core: Core, token: string) {
     }],
 
     // Phase 6: the numbers of published videos, drops next to their shots, and what we have learned
+    // Phase 8: the daily plan, the night window, the disk and the backups
+    ["GET", /^\/api\/plan$/, () => core.planStatus()],
+    ["POST", /^\/api\/plan\/run$/, async () => {
+      const rows = await core.planner.plan();
+      audit(core.db, "user", "plan.run", { rows: rows.map((r) => ({ game: r.game, format: r.format, wanted: r.wanted, made: r.made.length })) });
+      return { rows };
+    }],
+    ["POST", /^\/api\/jobs\/([\w-]+)\/now$/, (m) => {
+      const j = core.queue.runNow(m[1]!);
+      if (!j) throw new BeeraError("bad_input", "No such job.");
+      audit(core.db, "user", "job.run_now", { id: j.id });
+      core.workers.tick();
+      return j;
+    }],
+    ["GET", /^\/api\/disk\/clean$/, () => core.cleanPreview().map((c) => ({ job: c.job, title: c.title, files: c.files.length, bytes: c.bytes, freed: c.freed }))],
+    ["POST", /^\/api\/disk\/clean$/, () => core.cleanNow()],
+    ["POST", /^\/api\/backups$/, async () => core.backupNow()],
     ["GET", /^\/api\/proposals$/, () => ({
       proposals: core.improver.list().map((p) => (p.check ? { ...p, check: { ...p.check, diff: { ...p.check.diff, patch: "" } } } : p)),
       reports: core.improver.reports(),

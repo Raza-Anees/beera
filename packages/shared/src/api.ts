@@ -58,6 +58,31 @@ export const Settings = z.object({
     weekly: z.boolean().default(true),
     coder: z.string().default(""),
   }).default({ weekly: true, coder: "" }),
+  // Phase 8: the daily plan. auto off: nothing is made on its own; turn it on (on the gaming PC) to have Beera
+  // turn approved ideas into videos every day, as the game profiles' schedule asks, and write ideas ahead
+  plan: z.object({
+    auto: z.boolean().default(false),
+    profile: z.enum(["test", "final"]).default("test"),
+    plan_at: z.string().regex(/^\d{2}:\d{2}$/).default("00:30"),
+    // GPU stages of planned (night) jobs run only in this window; jobs you start yourself run at once
+    night: z.object({
+      enabled: z.boolean().default(true),
+      start: z.string().regex(/^\d{2}:\d{2}$/).default("01:00"),
+      end: z.string().regex(/^\d{2}:\d{2}$/).default("09:00"),
+    }).default({ enabled: true, start: "01:00", end: "09:00" }),
+    // keep this many days of approved ideas ahead; fewer, and a batch of new ideas is written
+    backlog_days: z.number().int().min(1).max(14).default(3),
+  }).default({ auto: false, profile: "test", plan_at: "00:30", night: { enabled: true, start: "01:00", end: "09:00" }, backlog_days: 3 }),
+  // disk: finished videos keep final/ and every .json; renders, frames and sound files go after N days. Off until you turn it on
+  cleanup: z.object({
+    enabled: z.boolean().default(false),
+    after_days: z.number().int().min(1).max(365).default(14),
+  }).default({ enabled: false, after_days: 14 }),
+  // a copy of the database every day in data/backups, the newest `keep` kept
+  backup: z.object({
+    enabled: z.boolean().default(true),
+    keep: z.number().int().min(1).max(90).default(14),
+  }).default({ enabled: true, keep: 14 }),
 });
 
 // what GET /api/llm reports: is the model there and ready

@@ -12,7 +12,7 @@ import path from "node:path";
 import { z } from "zod";
 import {
   ACTIONS, CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
-  maxWords, wordCount, type GameProfile, type IdeaRecord,
+  BEAT_LIMIT, maxWords, minWords, wordCount, type FormatName, type GameProfile, type IdeaRecord,
 } from "@beera/shared";
 import type { Db } from "./db.ts";
 import { now } from "./config.ts";
@@ -227,8 +227,11 @@ export function shotListProblems(idea: Idea, format: string) {
   const p: string[] = [];
   const ft = FORMAT_TIMING[format as keyof typeof FORMAT_TIMING];
   if (ft) {
-    const words = wordCount(idea), limit = maxWords(format as keyof typeof FORMAT_TIMING, idea.beats.length, idea.voice_speed);
+    const f = format as FormatName;
+    const words = wordCount(idea), limit = maxWords(f, idea.beats.length, idea.voice_speed), least = minWords(f, idea.voice_speed);
     if (words > limit) p.push(`The narration has ${words} words; at most ${limit} fit. Cut ${words - limit} words.`);
+    if (words < least) p.push(`The narration has ${words} words; a ${f} video needs at least ${least}. Add ${least - words} words.`);
+    if (idea.beats.length > BEAT_LIMIT[f]) p.push(`${idea.beats.length} beats is too many: at most ${BEAT_LIMIT[f]}.`);
   }
   idea.beats.forEach((b, i) => b.shots.forEach((s, k) => {
     if (s.subject === "zombie" && s.time === "day" && s.weather !== "rain") {
@@ -259,10 +262,13 @@ export const ideation: StageFn = async (ctx) => {
     ...(ctx.input.options?.notes ? [ctx.input.options.notes] : []),
   ];
   const ft = FORMAT_TIMING[format as keyof typeof FORMAT_TIMING];
-  const wordsPerBeat = ft ? Math.max(6, Math.round(maxWords(format as keyof typeof FORMAT_TIMING, 6) / 6)) : 25;
+  const wordsPerBeat = ft && !ft.landscape ? Math.max(6, Math.round(maxWords(format as FormatName, 6) / 6)) : 25;
+  const beatsRule = ft?.landscape
+    ? "beats: 6 to 10 chapters of a 5 to 10 minute story, each a one or two sentence summary of what happens in it (the shot list turns each chapter into many lines), with what is on screen"
+    : `beats: 5 to 7 lines of narration (about ${wordsPerBeat} words each), each with what is on screen`;
   const messages = fill(prompt, {
     game_name: game.name, genre: game.genre, bible: bibleText(game), playbook: readPlaybook(ctx.env.repo, game),
-    format, count: String(count), words_per_beat: String(wordsPerBeat),
+    format, count: String(count), beats_rule: beatsRule,
     recent: lines(recent.map((v) => `${v.title} (${v.review_status === "none" ? v.status : v.review_status})`)),
     used_titles: lines(store.usedTitles(game.slug).slice(0, 60)),
     rejected: lines(rejected), notes: lines(notes, "none"),
@@ -343,10 +349,14 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   if (!game) throw new BeeraError("bad_input", `The game "${ctx.job.game_slug}" has no valid profile.`);
   const format = ctx.job.format;
   const prompt = loadPrompt(ctx.env.repo, "script");
-  const limit = maxWords(format as keyof typeof FORMAT_TIMING, Math.max(rec.draft.beats.length, 2));
+  const f = format as FormatName;
+  const limit = FORMAT_TIMING[f]?.landscape ? maxWords(f, 60) : maxWords(f, Math.max(rec.draft.beats.length, 2));
+  const lengthRule = FORMAT_TIMING[f]?.landscape
+    ? `between ${minWords(f)} and ${limit} words of narration in all, in 30 to ${BEAT_LIMIT[f]} beats of 1 to 3 sentences (most beats 15 to 35 words). Group the beats into chapters, one for each beat of the approved idea: the first beat of each chapter gets a label, the chapter's name in capitals.`
+    : `at most ${limit} words of narration in all.`;
   const notes = store.recentVideos(game.slug).filter((v) => v.review_notes).map((v) => `${v.title}: ${v.review_notes}`);
   const messages = fill(prompt, {
-    game_name: game.name, bible: bibleText(game), idea: rec.draft, format, max_words: String(limit),
+    game_name: game.name, bible: bibleText(game), idea: rec.draft, format, length_rule: lengthRule,
     cameras: CAMERAS.join(", "), subjects: SUBJECTS.join(", "), actions: ACTIONS.join(", "), times: TIMES.join(", "),
     weather: WEATHER.join(", "), moods: MOODS.join(", "), looks: LOOKS.join(", "), sfx: SFX.join(", "),
     notes: lines(notes, "none"), errors: "",

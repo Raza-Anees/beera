@@ -2,7 +2,12 @@
 
 Control centre for the game-video pipeline. The full plan is in [docs/BUILD_SPEC.md](docs/BUILD_SPEC.md).
 
-**Status: Phase 7.** Every Monday Beera reviews the week before and proposes changes to herself, each
+**Status: Phase 8.** Beera makes long videos too: 5 to 10 minutes, wide (1920×1080), with YouTube chapters.
+The new **Plan** screen shows the daily plan. When you turn it on, Beera turns approved ideas into each game's videos
+for the day, and renders them at night (01:00-09:00) unless you press Render now. When ideas run low she writes new ones.
+She backs up the database every day, and cleans old renders when you turn that on ([docs/PHASE8.md](docs/PHASE8.md)).
+
+**Phase 7.** Every Monday Beera reviews the week before and proposes changes to herself, each
 with its numbers. An approved proposal gets its own branch, where the tests and a smoke video check it.
 She never merges it; you do ([docs/PHASE7.md](docs/PHASE7.md)).
 

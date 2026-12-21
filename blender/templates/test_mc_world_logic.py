@@ -57,6 +57,17 @@ def main():
         for t in (0.0, 10.0, 19.9):
             pos, look, lens = s2.camera(t)
             assert all(math.isfinite(v) for v in pos + look) and pos[2] > 0.2 and 20 <= lens <= 50, cam
+    # the camera never stands in a character it is not filming (a long shot let it walk into Steve)
+    for cam in ("low", "close", "track", "orbit", "push_in", "over_shoulder"):
+        for subject in ("zombie", "steve"):
+            s3 = Story(dict(TL, shots=[shot(0, 20, camera=cam, subject=subject)]))
+            for k in range(80):
+                t = k * 0.25
+                pos, look, lens = s3.camera(t)
+                for who in ("steve", "zombie", "creeper"):
+                    a = s3.actor(who, t)
+                    if who != subject and a["show"] and pos[2] < 2.6:
+                        assert math.dist(pos[:2], a["loc"][:2]) >= Story.CLEAR - 1e-6, (cam, subject, who, t)
     for kind in ("wide", "tall"):
         t, pos, look, lens = st.hero(kind)
         assert t == 9.0 and pos[2] > 0.5

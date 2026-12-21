@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXAMPLE_IDEA, Idea, maxWords, wordCount } from "@beera/shared";
+import { EXAMPLE_IDEA, Idea, maxWords, minWords, wordCount } from "@beera/shared";
 import { buildTimeline, safeZoneProblems, toSrt, wordTime, type VoiceResult } from "../src/stages/video/timeline.ts";
 // @ts-expect-error plain JavaScript shared with the Remotion project
 import { layout, textBoxes } from "../../../remotion/src/layout.js";
@@ -48,7 +48,10 @@ describe("the idea", () => {
   it("knows roughly how many words fit", () => {
     expect(maxWords("short_30", 6)).toBeGreaterThan(70);
     expect(maxWords("short_30", 6)).toBeLessThan(maxWords("short_60", 6));
-    expect(maxWords("long", 6)).toBe(0);
+    // a long video (Phase 8) has a floor as well as a ceiling; shorts have no floor
+    expect(minWords("long")).toBeGreaterThan(900);
+    expect(maxWords("long", 40)).toBeGreaterThan(minWords("long") * 2);
+    expect(minWords("short_60")).toBe(0);
   });
 });
 

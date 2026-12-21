@@ -1,7 +1,8 @@
 // What the video stages share: render profiles, job files, and running Python, Blender, ffmpeg and Node.
 import { copyFileSync, existsSync, linkSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Settings } from "@beera/shared";
+import type { Settings, FormatName } from "@beera/shared";
+import { FORMAT_TIMING, frameSize } from "@beera/shared";
 import { BeeraError } from "../../errors.ts";
 import type { StageContext } from "../../runner.ts";
 import { runTool } from "./proc.ts";
@@ -30,6 +31,21 @@ export const writeJson = (f: string, data: unknown) => writeFileSync(f, JSON.str
 
 export function profileOf(ctx: StageContext): Profile {
   return PROFILES[ctx.input.options?.profile ?? "test"];
+}
+
+/**
+ * The profile turned to the job's format: the profiles are written for tall shorts, so a long (landscape)
+ * video swaps width and height of the render and the previews, and uses the wide edit composition.
+ */
+export function shapeOf(ctx: StageContext) {
+  const prof = profileOf(ctx);
+  const wide = FORMAT_TIMING[ctx.job.format as FormatName]?.landscape ?? false;
+  const turn = (r: readonly number[]) => (wide ? [r[1]!, r[0]!] : [r[0]!, r[1]!]);
+  const [w, h] = frameSize(ctx.job.format as FormatName);
+  return {
+    wide, render: { ...prof.render, res: turn(prof.render.res) }, preview: turn(prof.preview),
+    composition: wide ? "Long" : "Short", size: [Math.round(w * prof.editScale), Math.round(h * prof.editScale)] as [number, number],
+  };
 }
 
 /** Folder and result of an earlier stage of this job. */

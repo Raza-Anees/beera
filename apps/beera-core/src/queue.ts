@@ -36,6 +36,7 @@ export function toJob(r: JobRow, stages: StageRow[] = []): Job {
     stages: stages.sort((a, b) => a.idx - b.idx).map(toStage),
     review: { status: r.review_status as Review["status"], notes: r.review_notes, at: r.reviewed_at },
     rework: parse<Rework>(r.rework_json) ?? { rounds: 0, history: [] },
+    night: r.night === 1,
   };
 }
 
@@ -130,7 +131,7 @@ export class Queue {
     this.db.transaction((tx) => {
       tx.insert(jobs).values({
         id, game_slug: parsed.game, kind: parsed.kind, format: parsed.format, title: parsed.title,
-        status: "queued", input_json: JSON.stringify(parsed), folder, created_at: t,
+        status: "queued", input_json: JSON.stringify(parsed), folder, created_at: t, night: parsed.options.night ? 1 : 0,
       }).run();
       pipeline.forEach((d, idx) => {
         tx.insert(jobStages).values({
@@ -143,8 +144,8 @@ export class Queue {
     return this.job(id)!;
   }
 
-  /** Take the oldest ready stage in this pool, or null. */
-  claim(pool: Pool, owner: string): Claimed | null {
+  /** Take the oldest ready stage in this pool, or null. dayOnly: skip jobs that wait for the night window. */
+  claim(pool: Pool, owner: string, dayOnly = false): Claimed | null {
     const t = this.clock();
     const claimed = this.db.transaction((tx) => {
       const row = tx.select({ s: jobStages }).from(jobStages)
@@ -153,6 +154,7 @@ export class Queue {
           eq(jobStages.status, "queued"), eq(jobStages.pool, pool),
           inArray(jobs.status, ["queued", "running"]),
           or(isNull(jobStages.available_at), lte(jobStages.available_at, t)),
+          dayOnly ? eq(jobs.night, 0) : undefined,
         ))
         .orderBy(asc(jobs.created_at), asc(jobStages.idx)).limit(1).get();
       if (!row) return null;
@@ -170,6 +172,13 @@ export class Queue {
     this.emitStage(stage.id);
     this.emitJob(stage.job_id);
     return { stage, job: this.job(stage.job_id)!, input: this.input(stage.job_id) };
+  }
+
+  /** Let a night job use the GPU now (you pressed "Render now"). */
+  runNow(id: string) {
+    const r = this.db.update(jobs).set({ night: 0 }).where(eq(jobs.id, id)).run();
+    if (r.changes) this.emitJob(id);
+    return this.job(id);
   }
 
   /** Keep the lease alive. False means the stage was taken away (cancelled, or the lease ran out). */

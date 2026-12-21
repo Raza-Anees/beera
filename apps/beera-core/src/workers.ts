@@ -8,6 +8,8 @@ export class Workers {
   queue: Queue;
   runner: Runner;
   sizes: () => Record<Pool, number>;
+  // Phase 8: false outside the night window, so the GPU takes only jobs you started yourself
+  nightNow: () => boolean = () => true;
   busy: Record<Pool, number> = { gpu: 0, cpu: 0, net: 0 };
   running = new Map<number, { job: string; ctl: AbortController; done: Promise<void> }>();
   stopping = false;
@@ -33,7 +35,7 @@ export class Workers {
     const sizes = this.sizes();
     for (const pool of POOLS) {
       while (this.busy[pool] < sizes[pool]) {
-        const c = this.queue.claim(pool, this.runner.owner);
+        const c = this.queue.claim(pool, this.runner.owner, pool === "gpu" && !this.nightNow());
         if (!c) break;
         this.busy[pool]++;
         const ctl = new AbortController();
