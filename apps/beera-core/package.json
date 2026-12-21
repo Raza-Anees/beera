@@ -1,0 +1,22 @@
+{
+  "name": "@beera/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Beera daemon: job queue, stages, tool adapters, local API",
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@beera/shared": "*",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "ws": "^8.23.3",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/ws": "^8.18.2"
+  }
+}

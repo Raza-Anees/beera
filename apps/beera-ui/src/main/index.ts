@@ -1,0 +1,136 @@
+// The Beera window and tray. Closing the window hides it; the core keeps running either way.
+import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, session, shell } from "electron";
+import { writeFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { alive, call, readConnection, startCore, stopCore, HOME } from "./core-link";
+
+let win: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let quitting = false;
+let lastStatus = "Starting...";
+
+// a small round tray icon, drawn here so there is no image file to ship (BGRA pixels)
+function dot(r: number, g: number, b: number) {
+  const size = 32;
+  const buf = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - 15.5, y - 15.5);
+      const a = Math.max(0, Math.min(1, 14.5 - d));
+      const ring = d > 9.5 && d < 12.5 ? 0.35 : 0;
+      const i = (y * size + x) * 4;
+      buf[i] = Math.round(b * (1 - ring)); buf[i + 1] = Math.round(g * (1 - ring)); buf[i + 2] = Math.round(r * (1 - ring));
+      buf[i + 3] = Math.round(a * 255);
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size }).resize({ width: 16, height: 16 });
+}
+const ICONS = { ok: dot(250, 204, 21), busy: dot(56, 189, 248), off: dot(120, 120, 130) };
+
+function show() {
+  if (!win) createWindow();
+  win!.show();
+  win!.focus();
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280, height: 840, minWidth: 980, minHeight: 640, show: false, title: "Beera",
+    backgroundColor: "#0b0d12", autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "../preload/index.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  win.on("ready-to-show", () => { if (!process.env.BEERA_CAPTURE) win?.show(); });
+  win.on("close", (e) => {
+    if (!quitting) { e.preventDefault(); win?.hide(); }
+  });
+  win.on("closed", () => { win = null; });
+  // links open in the normal browser, never inside the app
+  win.webContents.setWindowOpenHandler(({ url }) => { void shell.openExternal(url); return { action: "deny" }; });
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
+  else void win.loadFile(path.join(__dirname, "../renderer/index.html"));
+}
+
+function trayMenu() {
+  return Menu.buildFromTemplate([
+    { label: "Open Beera", click: show },
+    { label: lastStatus, enabled: false },
+    { type: "separator" },
+    { label: "Start core", click: () => void startCore().then(refresh).catch((e) => { lastStatus = String(e.message); refresh(); }) },
+    { label: "Stop core (pauses all jobs)", click: () => void stopCore().then(() => setTimeout(refresh, 800)) },
+    { label: "Open data folder", click: () => void shell.openPath(path.join(HOME, "data")) },
+    { type: "separator" },
+    { label: "Close window (core keeps running)", click: () => { quitting = true; app.quit(); } },
+  ]);
+}
+
+type Status = { jobs: { running: number; queued: number; failed: number }; pools: { pool: string; busy: number; size: number }[] };
+
+async function refresh() {
+  const c = await alive();
+  let icon = ICONS.off;
+  if (!c) {
+    lastStatus = "Core: not running";
+  } else {
+    try {
+      const s = await call<Status>(c, "GET", "/api/status");
+      const gpu = s.pools.find((p) => p.pool === "gpu");
+      lastStatus = `Running ${s.jobs.running}, queued ${s.jobs.queued}${s.jobs.failed ? `, failed ${s.jobs.failed}` : ""} · GPU ${gpu?.busy ?? 0}/${gpu?.size ?? 1}`;
+      icon = s.jobs.running > 0 ? ICONS.busy : ICONS.ok;
+    } catch {
+      lastStatus = "Core: not answering";
+    }
+  }
+  if (tray) {
+    tray.setImage(icon);
+    tray.setToolTip(`Beera\n${lastStatus}`);
+    tray.setContextMenu(trayMenu());
+  }
+}
+
+// for checking the screens without a person: BEERA_CAPTURE=<folder> saves each screen as a PNG and exits
+async function capture(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  await wait(2500);
+  for (const view of (process.env.BEERA_CAPTURE_VIEWS ?? "jobs,games,settings").split(",")) {
+    await win!.webContents.executeJavaScript(`location.hash = ${JSON.stringify(view)}`);
+    await wait(Number(process.env.BEERA_CAPTURE_WAIT ?? 1800));
+    const img = await win!.webContents.capturePage();
+    writeFileSync(path.join(dir, `${view.replace(/[^\w-]+/g, "_")}.png`), img.toPNG());
+  }
+  quitting = true;
+  app.quit();
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", show);
+  app.whenReady().then(async () => {
+    if (!process.env.ELECTRON_RENDERER_URL) {
+      // the page may only talk to the local core
+      session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({
+        responseHeaders: {
+          ...d.responseHeaders,
+          "Content-Security-Policy": ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; connect-src http://127.0.0.1:* ws://127.0.0.1:*"],
+        },
+      }));
+    }
+    ipcMain.handle("beera:connection", async () => readConnection());
+    ipcMain.handle("beera:start-core", async () => { const c = await startCore(); void refresh(); return c; });
+    ipcMain.handle("beera:stop-core", async () => { await stopCore(); setTimeout(refresh, 800); return true; });
+    ipcMain.handle("beera:open-path", async (_e, p: string) => shell.openPath(p));
+
+    tray = new Tray(ICONS.off);
+    tray.on("click", show);
+    await refresh();
+    try { await startCore(); } catch (e) { lastStatus = String((e as Error).message); }
+    await refresh();
+    setInterval(refresh, 3000);
+    createWindow();
+    if (process.env.BEERA_CAPTURE) void capture(process.env.BEERA_CAPTURE);
+  });
+  // keep running in the tray when the window is closed
+  app.on("window-all-closed", () => { if (quitting) app.quit(); });
+  app.on("before-quit", () => { quitting = true; });
+}
