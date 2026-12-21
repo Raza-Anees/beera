@@ -125,6 +125,7 @@ function Improve({ settings }: { settings: Settings }) {
     <Card className="p-6">
       <SectionTitle>Improving Beera</SectionTitle>
       <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={m.weekly} onChange={(e) => setM({ ...m, weekly: e.target.checked })} /> Write the weekly review every Monday from 09:00</label>
+      <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={m.daily} onChange={(e) => setM({ ...m, daily: e.target.checked })} /> Write a daily note on yesterday every morning from 09:00</label>
       <Field className="mt-3" label="Coding agent for approved proposals" hint="Leave empty to make the change yourself on the proposal's branch. A command such as: claude -p (Claude Code may cost money on your plan).">
         <Input value={m.coder} placeholder="empty: you do the change" onChange={(e) => setM({ ...m, coder: e.target.value })} />
       </Field>

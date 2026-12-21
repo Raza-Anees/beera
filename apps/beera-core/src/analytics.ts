@@ -217,7 +217,8 @@ export function zScores(mine: Totals, baseline: Totals[], o = LEARN) {
 }
 
 // ---------------------------------------------------------------- the bandit over recipes
-export const DIMENSIONS = ["hook_type", "pacing", "structure", "music_mood", "length", "thumbnail_style"] as const;
+// kind, site and view tell story videos from gameplay, the house from the mine, the player's view from the camera's
+export const DIMENSIONS = ["kind", "site", "view", "hook_type", "pacing", "structure", "music_mood", "length", "thumbnail_style"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 export type Scoredrecipe = { recipe: Partial<Record<Dimension, string>>; score: number };
 
@@ -277,7 +278,9 @@ export function suggest(videos: Scoredrecipe[], options: Partial<Record<Dimensio
 // ---------------------------------------------------------------- findings and the learnings file
 const DIM_WORD: Record<Dimension, string> = {
   hook_type: "hooks", pacing: "pacing", structure: "structure", music_mood: "music", length: "length", thumbnail_style: "thumbnails",
+  kind: "videos", site: "gameplay videos", view: "view",
 };
+const DIM_NOTE: Partial<Record<Dimension, string>> = { site: " (gameplay only)" };
 
 export function findings(videos: Scoredrecipe[], drops: Attribution[][], o = LEARN): string[] {
   const out: { line: string; weight: number }[] = [];
@@ -324,7 +327,7 @@ export function writeLearnings(file: string, game: string, lines: string[], sugg
     "",
     "## Suggested for the next batch",
     "",
-    ...(suggestions.length ? suggestions.map((s) => `- ${s.dimension}: ${s.value} (${s.mode === "exploit" ? "best so far" : s.n ? "worth testing" : "not tried yet"}${s.n ? `, n=${s.n}, ${s.mean! > 0 ? "+" : ""}${s.mean!.toFixed(1)}σ` : ""})`)
+    ...(suggestions.length ? suggestions.map((s) => `- ${s.dimension}${DIM_NOTE[s.dimension] ?? ""}: ${s.value} (${s.mode === "exploit" ? "best so far" : s.n ? "worth testing" : "not tried yet"}${s.n ? `, n=${s.n}, ${s.mean! > 0 ? "+" : ""}${s.mean!.toFixed(1)}σ` : ""})`)
       : ["- Nothing yet."]),
     "",
     notes,

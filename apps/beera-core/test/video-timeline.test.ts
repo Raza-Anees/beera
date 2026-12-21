@@ -137,7 +137,7 @@ describe("safe zones", () => {
 
 describe("mc_play ideas (gameplay)", () => {
   const read = (f: string) => JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../scripts/ideas", f), "utf8"));
-  const play = (beats: { part?: string; camera?: string; subject?: string; time?: string }[], site = "house") => ({
+  const play = (beats: { part?: string; camera?: string; subject?: string; time?: string; weather?: string }[], site = "house") => ({
     ...structuredClone(EXAMPLE_IDEA), template: "mc_play", site, thumb_beat: 0,
     beats: beats.map((s) => ({ text: "A short line for this beat of the story.", shots: [{ camera: "first_person", subject: "steve", action: "idle", time: "day", ...s }] })),
   });

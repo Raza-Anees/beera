@@ -1,5 +1,19 @@
 # Changelog
 
+## Getting better every day (2026-12-21)
+
+Details in docs/GETTING-BETTER.md. The gaming PC setup is in docs/GAMING-PC.md.
+- **The learning loop knows gameplay.** The bandit and the findings now test `kind` (story or gameplay), `site` (house or mine) and `view` (first person, mixed, third person). They are read from what each video really was, so typed videos count too.
+- **The ideas writer suggests gameplay.**
+  - `ideation@3` explains both kinds and the sites. It mixes them, follows the learnings when they pick one, and keeps long videos to stories.
+  - `script@3` gets rules for the idea’s kind, and its answer must use the right template, the right site, and every part in order.
+  - The recipe gets `kind` and `site`; a missing kind means a story.
+- **Daily note** (`reports/daily-<date>.md`, from 09:00): yesterday in numbers, what viewers did, what you said, and up to 3 things worth fixing.
+- **Give this to Claude:** every fix, in the daily note and the weekly review, comes as a ready-to-paste instruction with the rules.
+  - The Proposals screen lists daily notes and weekly reviews, and has a *Yesterday’s note* button.
+  - Settings can turn the daily note off.
+- `reports/` is git-ignored. `python/requirements.txt` lists the Python packages.
+
 ## Gameplay videos (2026-12-21)
 
 The new `mc_play` template shows Minecraft being played (details in docs/GAMEPLAY.md).

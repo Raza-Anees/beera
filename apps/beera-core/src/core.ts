@@ -277,6 +277,11 @@ export class Core {
       audit(this.db, "core", "plan.daily", { day, rows: rows.map((r) => ({ game: r.game, format: r.format, wanted: r.wanted, made: r.made.length })) });
       done.push(`plan: ${rows.reduce((n, r) => n + r.made.length, 0)} videos queued`);
     }
+    if (s.improve.daily && this.improver.dailyDue(at)) {
+      const r = this.improver.daily(at);
+      audit(this.db, "core", "daily.note", { report: r.report });
+      done.push(`daily note ${r.report}`);
+    }
     return done;
   }
 
