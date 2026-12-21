@@ -1,0 +1,77 @@
+# Beera game profile. Safe to keep in Git: no tokens or passwords here.
+# Account tokens live in the computer's keychain; token_ref is only their name there.
+name: Minecraft
+slug: minecraft
+genre: sandbox
+# you own a copy (Java Edition); you did not make the game
+ownership: licensed-copy
+store_links:
+  play_store: ""
+  app_store: ""
+  other: https://www.minecraft.net
+audience:
+  age_min: 13
+  age_max: 99
+  # not decided yet: publishing stays blocked until you choose
+  made_for_kids: null
+languages:
+  - en
+brand:
+  logo: ""
+  colours:
+    - "#FFD92E"
+    - "#10131C"
+  fonts:
+    - Segoe UI Black
+  caption_style: bold-outline-yellow-active
+  end_card: ""
+bible:
+  core_loop: Explore a blocky world, gather blocks, build, and survive the night.
+  mechanics:
+    - day and night cycle
+    - zombies burn in daylight unless shaded or in rain
+    - creepers hiss and explode near players
+    - placing and breaking blocks
+    - torches light the dark
+  characters:
+    - Steve (the player)
+    - zombie (called Gary in our stories)
+    - creeper
+  vehicles: []
+  levels_items:
+    - grass, dirt, stone, oak trees, flowers, river
+    - torch
+  usps: []
+  tone: warm and a little funny; short stories with a clear ending
+  never_show:
+    - features Minecraft does not have
+    - zombies walking unharmed in full daylight
+    - Mojang logos or the game's own music
+  sample_clips: []
+asset_packs:
+  # the mc_world template uses your own copy's textures (assets/mc, git-ignored, never shared)
+  templates:
+    - mc_world
+  characters: []
+  environments: []
+  props: []
+accounts:
+  youtube:
+    channel_id: ""
+    token_ref: ""
+  facebook:
+    page_id: ""
+    token_ref: ""
+  instagram:
+    account_id: ""
+    token_ref: ""
+schedule: []
+formats_enabled:
+  - short_30
+  - short_60
+# off by default; nothing is posted without your approval
+auto_publish: false
+hashtags_base:
+  - "#minecraft"
+  - "#minecraftanimation"
+cta: Follow for a new Minecraft story every week.

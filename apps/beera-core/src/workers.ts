@@ -11,6 +11,7 @@ export class Workers {
   busy: Record<Pool, number> = { gpu: 0, cpu: 0, net: 0 };
   running = new Map<number, { job: string; ctl: AbortController; done: Promise<void> }>();
   stopping = false;
+  started = false;          // nothing runs before start(): the core first hands back stages cut off by a crash
   private timers: NodeJS.Timeout[] = [];
 
   constructor(queue: Queue, runner: Runner, sizes: () => Record<Pool, number>) {
@@ -20,6 +21,7 @@ export class Workers {
   }
 
   start(tickMs = 400) {
+    this.started = true;
     this.timers.push(setInterval(() => this.tick(), tickMs));
     // stages whose lease ran out (a worker that hung) go back in the queue
     this.timers.push(setInterval(() => this.queue.reclaim(false), Math.max(1000, this.queue.leaseMs / 2)));
@@ -27,7 +29,7 @@ export class Workers {
   }
 
   tick() {
-    if (this.stopping) return;
+    if (this.stopping || !this.started) return;
     const sizes = this.sizes();
     for (const pool of POOLS) {
       while (this.busy[pool] < sizes[pool]) {

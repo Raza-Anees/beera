@@ -81,7 +81,8 @@ function venvPython(dir: string) {
 
 // a Remotion project is any folder with @remotion/renderer installed
 function remotionProjects(ctx: Ctx) {
-  return [ctx.settings.remotion_project, ...roots(ctx).flatMap((r) => [path.join(r, "remotion"), path.join(r, "..", "mc-shorts"), path.join(r, "..", "climb-short")])]
+  // Beera's own /remotion first (npm puts its packages in the repo's node_modules), then the older projects
+  return [ctx.settings.remotion_project, REPO, ...roots(ctx).flatMap((r) => [path.join(r, "remotion"), path.join(r, "..", "mc-shorts"), path.join(r, "..", "climb-short")])]
     .filter(Boolean)
     .map((d) => path.join(d, "node_modules", "@remotion", "renderer", "package.json"));
 }

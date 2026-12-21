@@ -87,6 +87,13 @@ export class Queue {
     return NewJobSchema.parse(j ? JSON.parse(j.input_json) : {});
   }
 
+  /** What each finished stage of a job returned, by stage name. */
+  outputs(jobId: string): Record<string, unknown> {
+    const rows = this.db.select({ name: jobStages.name, out: jobStages.output_json, status: jobStages.status })
+      .from(jobStages).where(eq(jobStages.job_id, jobId)).all();
+    return Object.fromEntries(rows.filter((r) => r.status === "done" && r.out).map((r) => [r.name, JSON.parse(r.out!)]));
+  }
+
   counts() {
     const rows = this.db.select({ status: jobs.status, n: sql<number>`count(*)` }).from(jobs).groupBy(jobs.status).all();
     const by = Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));

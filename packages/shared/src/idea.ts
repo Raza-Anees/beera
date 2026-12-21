@@ -1,0 +1,130 @@
+// A video idea typed in by hand (Phase 2; Claude writes these from Phase 4) and the shot list made from it.
+import { z } from "zod";
+
+export const CAMERAS = ["wide", "orbit", "push_in", "pull_out", "track", "low", "close", "over_shoulder", "top"] as const;
+export const SUBJECTS = ["steve", "zombie", "creeper", "none"] as const;
+export const ACTIONS = ["idle", "walk", "run", "hop", "wave", "look"] as const;
+export const TIMES = ["dawn", "day", "sunset", "night"] as const;
+export const WEATHER = ["clear", "rain"] as const;
+export const MOODS = ["warm", "tense"] as const;
+export const LOOKS = ["none", "vivid", "warm", "cool", "night"] as const;
+export const SFX = ["place", "thud", "step", "hop", "leaf", "plop", "bubble", "grow", "glass", "flame", "tick", "tock",
+  "count", "blink", "whoosh", "rain", "sizzle", "riser", "splash", "groan", "sting", "safe", "sunrise", "chime"] as const;
+export const TEMPLATES = ["mc_world"] as const;
+
+export const CAMERA_LABEL: Record<(typeof CAMERAS)[number], string> = {
+  wide: "Wide, high", orbit: "Circle around", push_in: "Push in", pull_out: "Pull out", track: "Track alongside",
+  low: "Low angle", close: "Close-up", over_shoulder: "Over the shoulder", top: "From above",
+};
+
+const line = (max: number) => z.string().trim().min(1).max(max);
+
+export const Shot = z.object({
+  camera: z.enum(CAMERAS).default("orbit"),
+  subject: z.enum(SUBJECTS).default("steve"),
+  action: z.enum(ACTIONS).default("idle"),
+  time: z.enum(TIMES).default("day"),
+  lapse: z.boolean().default(false),          // a whole day goes past during this shot
+  weather: z.enum(WEATHER).default("clear"),
+  at: z.string().trim().max(30).optional(),   // a second shot in a beat starts on this word
+});
+export type Shot = z.infer<typeof Shot>;
+
+export const Cue = z.object({ type: z.enum(SFX), word: z.string().trim().max(30).optional() });
+
+export const Beat = z.object({
+  text: z.string().trim().min(2, "a beat needs some narration").max(240),
+  label: z.string().trim().max(24).optional(),
+  shots: z.array(Shot).min(1).max(3).default([Shot.parse({})]),
+  sfx: z.array(Cue).max(6).default([]),
+});
+export type Beat = z.infer<typeof Beat>;
+
+export const Idea = z.object({
+  template: z.enum(TEMPLATES).default("mc_world"),
+  title: z.array(line(18)).min(1).max(3),
+  subtitle: z.string().trim().max(44).default(""),
+  voice: z.string().trim().min(2).default("am_liam"),
+  voice_speed: z.number().min(0.7).max(1.3).default(1.0),
+  mood: z.enum(MOODS).default("warm"),
+  look: z.enum(LOOKS).default("vivid"),
+  beats: z.array(Beat).min(2, "at least 2 beats").max(16),
+  end_card: z.array(line(18)).min(1).max(3),
+  thumb: z.array(line(18)).min(1).max(3),
+  thumb_beat: z.number().int().min(0).default(0),
+  description: z.string().max(4000).default(""),
+  tags: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
+  seed: z.number().int().min(0).max(1_000_000).default(1),
+}).superRefine((idea, ctx) => {
+  if (idea.thumb_beat >= idea.beats.length) ctx.addIssue({ code: "custom", path: ["thumb_beat"], message: "no beat with that number" });
+  idea.beats.forEach((b, i) => {
+    b.shots.forEach((s, k) => {
+      if (k > 0 && !s.at) ctx.addIssue({ code: "custom", path: ["beats", i, "shots", k, "at"], message: "a second shot needs the word it starts on" });
+      if (s.at && !b.text.toLowerCase().includes(s.at.toLowerCase())) {
+        ctx.addIssue({ code: "custom", path: ["beats", i, "shots", k, "at"], message: `"${s.at}" is not in this beat's narration` });
+      }
+    });
+    b.sfx.forEach((c, k) => {
+      if (c.word && !b.text.toLowerCase().includes(c.word.toLowerCase())) {
+        ctx.addIssue({ code: "custom", path: ["beats", i, "sfx", k, "word"], message: `"${c.word}" is not in this beat's narration` });
+      }
+    });
+  });
+});
+export type Idea = z.infer<typeof Idea>;
+export type IdeaInput = z.input<typeof Idea>;
+
+/** Seconds per format, and the time kept before the first word and after the last one. */
+// duration is what the voice is laid out for; the video ends `tail` after the last word, kept within min..max
+export const FORMAT_TIMING = {
+  short_30: { duration: 30, min: 25, max: 35, lead: 1.3, tail: 2.6 },
+  short_60: { duration: 60, min: 45, max: 60, lead: 1.5, tail: 3.4 },
+  long: null,
+} as const;
+
+// Kokoro am_liam at speed 1.0 says about 4 words a second once silence is trimmed (measured: 19 words in
+// 4.7 s); 3.4 leaves room for long words. The voice stage still speeds up a little if a script runs long.
+export const WORDS_PER_SECOND = 3.4;
+
+export function wordCount(idea: Pick<Idea, "beats">) {
+  return idea.beats.reduce((n, b) => n + b.text.split(/\s+/).filter(Boolean).length, 0);
+}
+
+/** Roughly how many words fit, so a too-long script is caught before anything runs. */
+export function maxWords(format: keyof typeof FORMAT_TIMING, beats: number, speed = 1.0) {
+  const f = FORMAT_TIMING[format];
+  if (!f) return 0;
+  const room = f.duration - f.lead - f.tail - 0.35 * (beats - 1);
+  return Math.floor(room * WORDS_PER_SECOND * Math.min(1.3, speed * 1.15));
+}
+
+export const EXAMPLE_IDEA: IdeaInput = {
+  title: ["THE LAST", "TORCH"],
+  subtitle: "a 30-second story",
+  mood: "tense",
+  look: "vivid",
+  beats: [
+    { text: "Steve had one torch left, and the sun was already going down behind the hills.", label: "ONE TORCH",
+      shots: [{ camera: "push_in", subject: "steve", action: "idle", time: "sunset" }] },
+    { text: "Home was a long walk away, so he started walking and counted every single block.",
+      shots: [{ camera: "track", subject: "steve", action: "walk", time: "sunset" }] },
+    { text: "By block forty, the sky was dark. Then he heard it. Gary was back.", label: "UH OH",
+      shots: [{ camera: "wide", subject: "steve", action: "walk", time: "night" },
+        { camera: "low", subject: "zombie", action: "walk", time: "night", at: "Gary" }],
+      sfx: [{ type: "groan", word: "Gary" }] },
+    { text: "Steve ran. Gary followed. Nobody was having a good time tonight.",
+      shots: [{ camera: "over_shoulder", subject: "steve", action: "run", time: "night" }] },
+    { text: "So Steve held his last torch, stood very still, and waited for the sunrise.", label: "THE PLAN",
+      shots: [{ camera: "close", subject: "steve", action: "look", time: "night" }],
+      sfx: [{ type: "flame", word: "torch" }] },
+    { text: "When the sun came up, Gary ran for the shade. Steve waved goodbye.",
+      shots: [{ camera: "orbit", subject: "steve", action: "wave", time: "dawn", lapse: true }],
+      sfx: [{ type: "sunrise", word: "sun" }] },
+  ],
+  end_card: ["ALWAYS CARRY", "TWO TORCHES"],
+  thumb: ["ONE TORCH.", "ONE NIGHT."],
+  thumb_beat: 2,
+  description: "Steve has one torch, a long walk home, and a zombie called Gary behind him.",
+  tags: ["minecraft", "minecraft animation", "short story"],
+  seed: 7,
+};

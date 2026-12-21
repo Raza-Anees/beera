@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Play, RotateCcw, Square, FolderOpen } from "lucide-react";
+import { Play, RotateCcw, Square, FolderOpen, Film } from "lucide-react";
 import { PIPELINE, type Job, type Stage } from "@beera/shared";
-import { api, ApiError, queryClient, useLink } from "../lib/api";
+import { api, ApiError, fileUrl, queryClient, useLink } from "../lib/api";
+import { NewVideo } from "./NewVideo";
 import type { GameEntry } from "./Games";
 import { Button, Card, Empty, ErrorBox, Field, Input, Select, SectionTitle, StatusBadge, cn } from "../components/ui";
 
@@ -17,7 +18,7 @@ const ago = (iso: string | null) => {
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : new Date(iso).toLocaleString();
 };
 
-function NewJob({ games }: { games: GameEntry[] }) {
+function NewPractice({ games }: { games: GameEntry[] }) {
   const usable = games.filter((g) => g.profile);
   const [game, setGame] = useState("");
   const [seconds, setSeconds] = useState(40);
@@ -28,8 +29,7 @@ function NewJob({ games }: { games: GameEntry[] }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["jobs"] }),
   });
   return (
-    <Card className="p-4">
-      <SectionTitle>Start a practice job</SectionTitle>
+    <div>
       {usable.length === 0 ? (
         <Empty>
           Add a game first, in <a href="#games" className="text-accent">Games</a>.
@@ -60,7 +60,69 @@ function NewJob({ games }: { games: GameEntry[] }) {
         Practice stages pretend to work and save a checkpoint each step. Stop the core from the tray partway
         through, start it again, and the job carries on from where it stopped.
       </p>
+    </div>
+  );
+}
+
+function NewJob({ games }: { games: GameEntry[] }) {
+  const [tab, setTab] = useState<"video" | "practice">("video");
+  const tabs = [["video", "Make a video from an idea"], ["practice", "Practice job"]] as const;
+  return (
+    <Card className="p-4">
+      <div className="flex gap-1 mb-3 border-b border-line">
+        {tabs.map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={cn("px-3 py-1.5 text-[13px] -mb-px border-b-2", tab === k ? "border-accent text-ink font-semibold" : "border-transparent text-dim hover:text-ink")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "video" ? <NewVideo games={games} /> : <NewPractice games={games} />}
     </Card>
+  );
+}
+
+type Report = { passed: boolean; file: string; megabytes: number; profile: string; checks: { name: string; ok: boolean; detail: string }[] };
+
+function Thumb({ job, rel, className }: { job: Job; rel: string; className: string }) {
+  const url = useQuery({ queryKey: ["file", job.id, rel], queryFn: () => fileUrl(job.id, rel), staleTime: 60_000 });
+  return url.data ? <img src={url.data} className={className} /> : <div className={className} />;
+}
+
+function VideoResult({ job }: { job: Job }) {
+  const report = useQuery({ queryKey: ["report", job.id], queryFn: () => api<Report>("GET", `/api/jobs/${job.id}/file?path=final/report.json`) });
+  const video = useQuery({ queryKey: ["file", job.id, "video", report.data?.file], enabled: !!report.data, queryFn: () => fileUrl(job.id, `final/${report.data!.file}`) });
+  const [play, setPlay] = useState(false);
+  if (!report.data) return null;
+  const r = report.data;
+  return (
+    <div className="mt-3 flex gap-3 items-start">
+      {play && video.data ? (
+        <video src={video.data} controls autoPlay className="h-[300px] rounded border border-line bg-black" />
+      ) : (
+        <button title="Play the final video" onClick={() => setPlay(true)} className="relative">
+          <Thumb job={job} rel="final/cover.jpg" className="h-[300px] aspect-[9/16] rounded border border-line object-cover bg-bg" />
+          <span className="absolute inset-0 grid place-items-center"><Play size={40} className="text-white/90 drop-shadow" /></span>
+        </button>
+      )}
+      <Thumb job={job} rel="final/thumbnail.jpg" className="h-[110px] aspect-video rounded border border-line object-cover bg-bg" />
+      <div className="text-[12px] space-y-0.5 min-w-0">
+        <div className="font-semibold text-[13px] mb-1">
+          {r.passed ? <span className="text-ok">All final checks passed</span> : <span className="text-bad">Some final checks failed</span>}
+          <span className="text-dim font-normal"> · {r.file} · {r.megabytes} MB · {r.profile} quality</span>
+        </div>
+        {r.checks.map((c) => (
+          <div key={c.name} className="flex gap-2">
+            <span className={c.ok ? "text-ok" : "text-bad"}>{c.ok ? "PASS" : "FAIL"}</span>
+            <span className="w-52 shrink-0">{c.name}</span>
+            <span className="text-dim truncate">{c.detail}</span>
+          </div>
+        ))}
+        <div className="pt-2">
+          <Button size="sm" onClick={() => void window.beera?.openPath(`${job.folder}/final`)}><Film size={13} /> Open the final folder</Button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -181,6 +243,7 @@ function JobCard({ job }: { job: Job }) {
       )}
       {job.error && !shown && job.status === "failed" && <div className="mt-2"><ErrorBox error={job.error} /></div>}
       {shown && <StageDetail job={job} stage={shown} />}
+      {job.kind === "video" && job.stages.some((s) => s.name === "package" && (s.status === "done" || s.status === "failed")) && <VideoResult job={job} />}
     </Card>
   );
 }

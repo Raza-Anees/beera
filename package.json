@@ -5,7 +5,8 @@
   "description": "Beera: control centre for the game-video pipeline",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "remotion"
   ],
   "scripts": {
     "postinstall": "node scripts/ensure-electron.mjs",
