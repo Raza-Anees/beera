@@ -271,9 +271,30 @@ class Story:
                 over = self.keys[-1][0] - s["end"]
                 if over > 0.05:
                     self.problems.append(f"{part} needs {over:.1f} s more than its shot has: give that beat more words")
+                else:
+                    self._linger(s)
             else:
                 self._idle(s)
         self._keys_t = [k[0] for k in self.keys]
+
+    def _linger(self, s):
+        """Time left over at the end of a part: look round slowly, as a player does, never stand frozen."""
+        k = self.keys
+        while len(k) > 1 and k[-1][1:] == k[-2][1:]:              # a hold at the end adds nothing
+            k.pop()
+        start = k[-1][0]
+        for op in self.ops:                                        # never turn away from a block being broken
+            start = max(start, op["t1"] + 0.15 if op["kind"] == "break" else op["t0"] + 0.25)
+        left = s["end"] - 0.02 - start
+        if left < 0.35:
+            self._key(s["end"] - 0.02)
+            return
+        side = 1.0 if rnd(self.seed * 31 + int(s["start"] * 10)) > 0.5 else -1.0
+        yaw, pitch = self.cur["yaw"], self.cur["pitch"]
+        swing = min(0.6, 0.25 * left)
+        self._key(start)
+        self._key(start + 0.55 * left, yaw=yaw + side * swing, pitch=0.5 * pitch - 0.05)
+        self._key(s["end"] - 0.02, yaw=yaw + side * 0.35 * swing, pitch=0.7 * pitch)
 
     def _set_bar(self, t, bar):
         self.cur["bar"] = list(bar)

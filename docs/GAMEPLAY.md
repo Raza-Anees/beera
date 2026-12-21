@@ -36,6 +36,8 @@ checks every rule on both sites, frame by frame:
 | Drops | What each block gives: stone gives cobblestone, coal ore gives coal, iron ore raw iron, diamond ore a diamond. |
 | Walking | 4.3 blocks/s, sprinting 5.6 over longer distances, routed round the house's walls, never through them. |
 | Mobs | A zombie comes out only at sunset or night (the idea format rejects daylight zombies). |
+| Never frozen | When a part finishes before its shot ends, the player looks round slowly instead of standing still (the QC frozen-picture check fails a still view of 0.5 s or more). |
+| Light | Underground is lit at about the game’s default brightness, plus the torches and the lava; no light the game doesn’t have. |
 
 If a part can't be done in its shot, the scene stage stops with `bad_input`, for example
 `stairs needs 1.9 s more than its shot has: give that beat more words`. A video is never made by cheating

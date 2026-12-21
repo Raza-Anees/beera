@@ -30,6 +30,16 @@ MINE = dict(durationSeconds=30.0, seed=7, site="mine", hero={"t": 28.0}, shots=[
 def check(tl):
     st = Story(tl)
     assert not st.problems, st.problems
+    still, last = 0.0, None                                 # a part's shot never freezes (the QC check would fail it)
+    for f in range(int(tl["durationSeconds"] * 30)):
+        t = f / 30
+        s = next(x for x in tl["shots"] if x["start"] <= t < x["end"] or x is tl["shots"][-1])
+        pl = st.player(t)
+        pose = (*pl["pos"], round(pl["yaw"], 4), round(pl["pitch"], 4))
+        moving = pl["walking"] or st.swing(t) is not None or st.drops(t) or not s.get("part")
+        still = 0.0 if (moving or pose != last) else still + 1 / 30
+        assert still < 0.5, ("the picture freezes", t, s.get("part"))
+        last = pose
     solid = st.site.solid()
     for f in range(int(tl["durationSeconds"] * 12)):       # a camera that is not the player's eyes is never inside a block
         t = f / 12
