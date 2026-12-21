@@ -22,8 +22,11 @@ Everything here is free. The only downloads are the tools below, from their offi
 
 ## 2. Get Beera
 
+The newest code is on the `gameplay` branch (it has every phase). Until it is merged into a `main` branch
+that GitHub shows by default, clone that branch:
+
 ```powershell
-git clone https://github.com/Raza-Anees/beera.git
+git clone -b gameplay https://github.com/Raza-Anees/beera.git
 ```
 
 ```powershell
