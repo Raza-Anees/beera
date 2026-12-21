@@ -83,8 +83,15 @@ export function ErrorBox({ error }: { error: StageError | { message: string; hin
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-3xl border border-dashed border-line-2 px-4 py-10 text-center text-dim">{children}</div>;
+/** "Nothing here yet": Beera's small orb, the message, and an optional next step (a link or button). */
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-line-2 px-6 py-10 text-center">
+      <div aria-hidden="true" className="orb shrink-0 opacity-80" style={{ width: 34, height: 34 }} />
+      <div className="max-w-[460px] text-[13.5px] leading-relaxed text-muted">{children}</div>
+      {action}
+    </div>
+  );
 }
 
 /** Beera's avatar. */

@@ -78,7 +78,7 @@ function Detail({ job }: { job: Job }) {
     <Card className="p-6">
       <div className="flex flex-wrap items-start gap-6">
         <Player job={job} report={r} />
-        <div className="min-w-[300px] flex-1 space-y-6">
+        <div className="min-w-0 sm:min-w-[300px] flex-1 space-y-6">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className={cn("inline-flex h-6 items-center rounded-full px-2.5 text-[11px] font-semibold", STATUS_PILL[job.review.status])}>{STATUS_WORD[job.review.status]}</span>
@@ -197,7 +197,7 @@ export function Approvals() {
   const jobs = list.data ?? [];
   const job = jobs.find((j) => j.id === chosen) ?? jobs[0] ?? null;
   return (
-    <div className="px-8 pb-10 pt-1 max-w-[1400px]">
+    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1400px]">
       <div role="tablist" className="mb-5 inline-flex rounded-full border border-line bg-panel p-1">
         {FILTERS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={filter === k} onClick={() => { setFilter(k); setChosen(null); }}
@@ -208,9 +208,9 @@ export function Approvals() {
       </div>
       {list.error && <ErrorBox error={(list.error as ApiError).error ?? list.error} />}
       {jobs.length === 0 ? (
-        <Empty>{filter === "pending" ? "Nothing is waiting for you. Finished videos appear here after every quality check passes." : `No ${filter} videos yet.`}</Empty>
+        <Empty action={filter === "pending" ? <a href="#jobs" className="rounded-full border border-accent/45 px-4 py-2 text-[13px] font-semibold text-accent-soft no-underline hover:bg-accent/10">Make a video</a> : undefined}>{filter === "pending" ? "Nothing is waiting for you. A video comes here once it is finished and every quality check has passed." : `No ${filter} videos yet.`}</Empty>
       ) : (
-        <div className="grid grid-cols-[240px_minmax(0,1fr)] gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-5 items-start">
           <Card className="p-3 space-y-1">{jobs.map((j) => <Row key={j.id} job={j} active={job?.id === j.id} onClick={() => setChosen(j.id)} />)}</Card>
           {job && <Detail key={job.id} job={job} />}
         </div>

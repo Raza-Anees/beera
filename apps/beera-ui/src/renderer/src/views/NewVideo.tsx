@@ -62,7 +62,7 @@ function ShotRow({ shot, first, site, onChange, onRemove }: { shot: Shot; first:
   const set = (k: keyof Shot, v: unknown) => onChange({ ...shot, [k]: v });
   const play = !!site;
   return (
-    <div className={cn("grid gap-2 items-end", play ? "grid-cols-[1.3fr_1.5fr_1fr_1fr_1fr_1.1fr_auto]" : "grid-cols-[1.3fr_1fr_1fr_1fr_0.9fr_auto_1.1fr_auto]")}>
+    <div className={cn("grid gap-2 items-end", play ? "grid-cols-2 sm:grid-cols-3 xl:grid-cols-[1.3fr_1.5fr_1fr_1fr_1fr_1.1fr_auto]" : "grid-cols-2 sm:grid-cols-4 xl:grid-cols-[1.3fr_1fr_1fr_1fr_0.9fr_auto_1.1fr_auto]")}>
       <Field label={first ? "Camera" : "Then camera"}>
         <Select value={shot.camera ?? "orbit"} onChange={(e) => set("camera", e.target.value)}><Opts values={play ? CAMERAS : WORLD_CAMERAS} label={CAMERA_LABEL} /></Select>
       </Field>
@@ -117,7 +117,7 @@ function BeatCard({ i, beat, site, onChange, onRemove, problems }: { i: number; 
         <span className="ml-auto" />
         <Button size="sm" variant="ghost" title="Remove this beat" onClick={onRemove}><Trash2 size={13} /></Button>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_200px] gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_200px] gap-2">
         <Field label="Narration (what the voice says)">
           <Textarea rows={2} value={beat.text} onChange={(e) => onChange({ ...beat, text: e.target.value })} />
         </Field>
@@ -219,7 +219,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
           </span>
         )}
       </div>
-      <div className={cn("grid gap-3", play ? "grid-cols-[1.2fr_1.2fr_1fr_1.4fr_0.7fr]" : "grid-cols-[1.2fr_1fr_1.4fr_0.7fr]")}>
+      <div className={cn("grid gap-3", play ? "grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1.4fr_0.7fr]" : "grid-cols-2 lg:grid-cols-[1.2fr_1fr_1.4fr_0.7fr]")}>
         <Field label="Game">
           <Select value={chosen} onChange={(e) => setGame(e.target.value)}>
             {usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}
@@ -261,7 +261,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-[1fr_1fr_0.8fr_0.8fr_0.8fr_0.6fr] gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-[1fr_1fr_0.8fr_0.8fr_0.8fr_0.6fr] gap-3">
             <Field label="Title card (one line each)">
               <Textarea rows={2} value={(idea.title ?? []).join("\n")} onChange={(e) => set({ title: lines(e.target.value.toUpperCase()) })} />
             </Field>
@@ -295,7 +295,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
             )}
           </div>
 
-          <div className="grid grid-cols-[1fr_1fr_0.5fr] gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_0.5fr] gap-3">
             <Field label="End card (one line each)">
               <Textarea rows={2} value={(idea.end_card ?? []).join("\n")} onChange={(e) => set({ end_card: lines(e.target.value.toUpperCase()) })} />
             </Field>
@@ -308,7 +308,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
               </Select>
             </Field>
           </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
             <Field label="Description">
               <Textarea rows={2} value={idea.description ?? ""} onChange={(e) => set({ description: e.target.value })} />
             </Field>
@@ -328,7 +328,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
         <Button size="lg" variant="primary" onClick={() => start.mutate()} disabled={start.isPending || !check.success || tooLong || words < least || !chosen}>
           <Clapperboard size={17} /> Make the video
         </Button>
-        <div className="min-w-[220px]">
+        <div className="min-w-0 sm:min-w-[220px]">
           <div className={cn("text-[12.5px] tabular-nums mb-1.5", tooLong ? "text-bad" : "text-muted")}>
             {words} words · about {fit} fit in {FORMAT_TIMING[fmt]?.duration ?? 30} s{tooLong ? ` · cut ${words - fit}` : ""}{words < least ? ` · a long video needs at least ${least}` : ""}
           </div>

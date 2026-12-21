@@ -38,7 +38,7 @@ function PlanCard({ st }: { st: Status }) {
         <span>Make each game's videos every day on my own, from approved ideas, as its schedule asks
           <span className="block text-[11.5px] text-dim">Off: nothing is made unless you start it. Turn it on on the gaming PC. Nothing is ever posted without your yes.</span></span>
       </label>
-      <div className="mt-3 grid grid-cols-3 gap-3">
+      <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Field label="Quality of planned videos"><Select value={p.profile} onChange={(e) => setP({ ...p, profile: e.target.value as "test" | "final" })}><option value="test">Test (EEVEE)</option><option value="final">Final (Cycles, gaming PC)</option></Select></Field>
         <Field label="Plan each day at"><Input value={p.plan_at} onChange={(e) => setP({ ...p, plan_at: e.target.value })} /></Field>
         <Field label="Ideas kept ahead (days)"><Input type="number" min={1} max={14} value={p.backlog_days} onChange={(e) => setP({ ...p, backlog_days: Number(e.target.value) })} /></Field>
@@ -144,10 +144,10 @@ function Disk({ st }: { st: Status }) {
 
 export function Plan() {
   const q = useQuery({ queryKey: ["plan"], queryFn: () => api<Status>("GET", "/api/plan"), refetchInterval: 30_000 });
-  if (q.error) return <div className="px-8"><ErrorBox error={(q.error as ApiError).error ?? q.error} /></div>;
-  if (!q.data) return <div className="px-8 text-dim">Loading...</div>;
+  if (q.error) return <div className="px-4 sm:px-8"><ErrorBox error={(q.error as ApiError).error ?? q.error} /></div>;
+  if (!q.data) return <div className="px-4 sm:px-8 text-dim">Loading...</div>;
   return (
-    <div className="px-8 pb-10 pt-1 max-w-[1300px] grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-6 items-start">
+    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1300px] grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-6 items-start">
       <div className="space-y-6"><PlanCard st={q.data} /><Today st={q.data} /></div>
       <Disk st={q.data} />
     </div>

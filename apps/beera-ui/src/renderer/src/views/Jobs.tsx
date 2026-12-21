@@ -36,15 +36,15 @@ function NewPractice({ games }: { games: GameEntry[] }) {
         </Empty>
       ) : (
         <div className="flex items-end gap-3 flex-wrap">
-          <Field label="Game" className="w-56">
+          <Field label="Game" className="w-full sm:w-56">
             <Select value={chosen} onChange={(e) => setGame(e.target.value)}>
               {usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}
             </Select>
           </Field>
-          <Field label="Practice length (seconds)" className="w-44">
+          <Field label="Practice length (seconds)" className="w-full sm:w-44">
             <Input type="number" min={2} max={600} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} />
           </Field>
-          <Field label="Fail once in (to see a retry)" className="w-56">
+          <Field label="Fail once in (to see a retry)" className="w-full sm:w-56">
             <Select value={failOnce} onChange={(e) => setFailOnce(e.target.value)}>
               <option value="">no failure</option>
               {PIPELINE.map((d) => <option key={d.name} value={d.name}>{d.title}</option>)}
@@ -113,7 +113,7 @@ function VideoResult({ job }: { job: Job }) {
         </button>
       )}
       <Thumb job={job} rel="final/thumbnail.jpg" className="h-[120px] aspect-video rounded-2xl border border-line-2 object-cover bg-panel-2" />
-      <div className="text-[12.5px] space-y-1 min-w-0 flex-1">
+      <div className="text-[12.5px] space-y-1 min-w-[min(100%,300px)] flex-1">
         <div className="font-display font-semibold text-[15px] mb-2">
           {r.passed ? <span className="text-brand">Every final check passed</span> : <span className="text-bad">Some final checks failed</span>}
           <span className="text-dim font-normal"> · {r.file} · {r.megabytes} MB · {r.profile} quality</span>
@@ -121,7 +121,7 @@ function VideoResult({ job }: { job: Job }) {
         {r.checks.map((c) => (
           <div key={c.name} className="flex items-center gap-2">
             <span className={cn("inline-flex h-5 w-12 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold", c.ok ? "bg-ok/15 text-accent-soft" : "bg-bad/15 text-bad")}>{c.ok ? "Pass" : "Fail"}</span>
-            <span className="w-52 shrink-0">{c.name}</span>
+            <span className="w-32 sm:w-52 shrink-0 truncate">{c.name}</span>
             <span className="text-dim truncate">{c.detail}</span>
           </div>
         ))}
@@ -267,14 +267,14 @@ export function Jobs() {
   const games = useQuery({ queryKey: ["games"], queryFn: () => api<GameEntry[]>("GET", "/api/games") });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=50") });
   return (
-    <div className="px-8 pb-10 pt-1 space-y-6 max-w-[1240px]">
+    <div className="px-4 sm:px-8 pb-10 pt-1 space-y-6 max-w-[1240px]">
       <NewJob games={games.data ?? []} />
       <div>
         <SectionTitle>Recent videos</SectionTitle>
         {jobs.error && <ErrorBox error={(jobs.error as ApiError).error ?? jobs.error} />}
         <div className="space-y-3">
           {(jobs.data ?? []).map((j) => <JobCard key={j.id} job={j} />)}
-          {jobs.data?.length === 0 && <Empty>No jobs yet.</Empty>}
+          {jobs.data?.length === 0 && <Empty>No videos yet. Write your first story above and press Make.</Empty>}
         </div>
       </div>
     </div>

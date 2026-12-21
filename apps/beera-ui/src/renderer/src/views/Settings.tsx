@@ -22,7 +22,7 @@ function Tools({ settings }: { settings: Settings }) {
       </SectionTitle>
       <div className="divide-y divide-line">
         {(tools.data ?? []).map((t) => (
-          <div key={t.id} className="grid grid-cols-[22px_160px_70px_minmax(0,1fr)] items-center gap-3 py-2.5">
+          <div key={t.id} className="grid grid-cols-[22px_minmax(0,1fr)_auto] sm:grid-cols-[22px_160px_70px_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2.5 [&>*:nth-child(4)]:max-sm:col-span-3">
             {t.path && t.version ? <CheckCircle2 size={16} className="text-ok" /> : t.required ? <XCircle size={16} className="text-bad" /> : <MinusCircle size={16} className="text-dim" />}
             <div>
               <div className="text-[13px] font-medium">{t.label}</div>
@@ -57,7 +57,7 @@ function Pools({ settings }: { settings: Settings }) {
   return (
     <Card className="p-6">
       <SectionTitle>Work pools and folders</SectionTitle>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Field label="GPU jobs at once" hint="Blender renders. Keep at 1: a second render on the same card is slower, not faster.">
           <Input type="number" min={1} max={4} value={s.pools.gpu} onChange={(e) => pool("gpu", Number(e.target.value))} />
         </Field>
@@ -162,7 +162,7 @@ export function SettingsView() {
   if (settings.error) return <div className="p-6"><ErrorBox error={(settings.error as ApiError).error} /></div>;
   if (!settings.data) return <div className="p-6 text-dim">Loading...</div>;
   return (
-    <div className="px-8 pb-10 pt-1 grid grid-cols-[minmax(0,1fr)_380px] gap-6 max-w-[1300px] items-start">
+    <div className="px-4 sm:px-8 pb-10 pt-1 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 max-w-[1300px] items-start">
       <div className="space-y-5">
         <Tools settings={settings.data} />
       </div>
