@@ -29,8 +29,19 @@ export const useLink = create<LinkState>(() => ({ state: "connecting", status: n
 
 let conn: Conn | null = null;
 
+// in a plain browser tab on the dev server (no Electron), the dev server tells the page where the core is
+async function devConnection(): Promise<Conn | null> {
+  if (window.beera || !(import.meta as { env?: { DEV?: boolean } }).env?.DEV) return null;
+  try {
+    const r = await fetch("/__beera/connection");
+    return r.ok ? ((await r.json()) as Conn | null) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function connection(fresh = false) {
-  if (!conn || fresh) conn = (await window.beera?.connection()) ?? null;
+  if (!conn || fresh) conn = (await window.beera?.connection()) ?? (await devConnection());
   if (!conn) throw new ApiError({ kind: "tool_missing", message: "Beera core is not running.", hint: "Start it from the tray icon.", retryable: true });
   return conn;
 }
