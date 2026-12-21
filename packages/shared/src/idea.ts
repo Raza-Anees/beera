@@ -30,7 +30,7 @@ export const PART_LABEL: Record<(typeof PARTS)[number], string> = {
 export const CAMERA_LABEL: Record<(typeof CAMERAS)[number], string> = {
   wide: "Wide, high", orbit: "Circle around", push_in: "Push in", pull_out: "Pull out", track: "Track alongside",
   low: "Low angle", close: "Close-up", over_shoulder: "Over the shoulder", top: "From above",
-  first_person: "First person (playing)",
+  first_person: "First person",
 };
 
 const line = (max: number) => z.string().trim().min(1).max(max);
@@ -84,6 +84,7 @@ export const Idea = z.object({
       if (s.part) ctx.addIssue({ code: "custom", path: [...at, "part"], message: "parts need the mc_play template" });
       return;
     }
+    if (s.weather === "rain") ctx.addIssue({ code: "custom", path: [...at, "weather"], message: "gameplay videos have no rain yet" });
     if (s.part) {
       const n = order.indexOf(s.part);
       if (n < 0) ctx.addIssue({ code: "custom", path: [...at, "part"], message: `"${s.part}" is not part of the ${idea.site} site (${order.join(", ")})` });

@@ -163,6 +163,9 @@ describe("mc_play ideas (gameplay)", () => {
     expect(Idea.safeParse(play([{}, { subject: "zombie", time: "day" }])).success).toBe(false);
     expect(Idea.safeParse(play([{}, { subject: "zombie", time: "night" }])).success).toBe(true);
   });
+  it("has no rain in gameplay (the scene does not draw it)", () => {
+    expect(Idea.safeParse(play([{}, { weather: "rain" }])).success).toBe(false);
+  });
   it("passes the site and each shot's part to the renderer", () => {
     const idea = Idea.parse(read("down-to-diamonds.json"));
     const words = idea.beats.flatMap((b, si) => b.text.split(" ").map((text, k) => ({ text, start: si * 6 + k * 0.3, end: si * 6 + k * 0.3 + 0.25, si })));

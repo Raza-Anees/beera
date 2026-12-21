@@ -95,6 +95,15 @@ async function capture(dir: string) {
   for (const view of (process.env.BEERA_CAPTURE_VIEWS ?? "jobs,games,settings").split(",")) {
     await win!.webContents.executeJavaScript(`location.hash = ${JSON.stringify(view)}`);
     await wait(Number(process.env.BEERA_CAPTURE_WAIT ?? 1800));
+    // BEERA_CAPTURE_CLICK=<button text> clicks that button first (to capture a state such as Gameplay)
+    if (process.env.BEERA_CAPTURE_CLICK) {
+      for (let k = 0; k < 20; k++) {   // the form may still be loading: try for a few seconds
+        const hit = await win!.webContents.executeJavaScript(`(() => { const b = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === ${JSON.stringify(process.env.BEERA_CAPTURE_CLICK)}); b?.click(); return !!b; })()`);
+        if (hit) break;
+        await wait(300);
+      }
+      await wait(1200);
+    }
     const img = await win!.webContents.capturePage();
     writeFileSync(path.join(dir, `${view.replace(/[^\w-]+/g, "_")}.png`), img.toPNG());
     // BEERA_CAPTURE_SCROLL=1 also saves the bottom of the screen (the job list under the form); 0.5 saves the middle

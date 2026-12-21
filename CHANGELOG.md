@@ -12,6 +12,7 @@ The new `mc_play` template shows Minecraft being played (details in docs/GAMEPLA
 - **Errors:** a part that doesn't fit its shot stops the scene with `bad_input` and says which beat needs more words.
 - **Sounds:** synthesized `dig` and `break` effects.
 - **Two new shorts:** `scripts/ideas/one-day-house.json` and `scripts/ideas/down-to-diamonds.json`.
+- **New video screen:** a Story / Gameplay switch. Gameplay adds a site choice and, per shot, what the player does (in the game’s order). Weather and time-lapse are hidden, and the format rejects rain because the scene doesn’t draw it yet. An untouched example swaps for the other kind’s example. The screenshot capture can click a button first (`BEERA_CAPTURE_CLICK`).
 - **Tests:** frame-by-frame rule checks in `blender/templates/test_mc_play_logic.py` (run by vitest), plus schema tests.
 
 ## Phase 8: scale (2026-12-21)
