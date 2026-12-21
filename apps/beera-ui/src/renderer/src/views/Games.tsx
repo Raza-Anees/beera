@@ -77,7 +77,7 @@ function Editor({ slug }: { slug: string }) {
       )}
 
       {tab === "form" && p && (
-        <div className="p-5 grid grid-cols-2 gap-x-6 gap-y-6 [&>section]:min-w-0">
+        <div className="p-4 sm:p-5 grid grid-cols-1 xl:grid-cols-2 gap-x-6 gap-y-6 [&>section]:min-w-0">
           <section className="space-y-2.5">
             <SectionTitle>Basics</SectionTitle>
             <Field label="Name"><Input value={p.name} onChange={(e) => set("name", e.target.value)} /></Field>
@@ -102,7 +102,7 @@ function Editor({ slug }: { slug: string }) {
 
           <section className="space-y-2.5">
             <SectionTitle>Audience and publishing</SectionTitle>
-            <div className="grid grid-cols-[0.8fr_0.8fr_1.6fr] gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-[0.8fr_0.8fr_1.6fr] gap-2.5 [&>*:last-child]:max-sm:col-span-2">
               <Field label="Age from"><Input type="number" value={p.audience.age_min} onChange={(e) => set("audience", { ...p.audience, age_min: Number(e.target.value) })} /></Field>
               <Field label="Age to"><Input type="number" value={p.audience.age_max} onChange={(e) => set("audience", { ...p.audience, age_max: Number(e.target.value) })} /></Field>
               <Field label="Made for kids">
@@ -181,7 +181,7 @@ export function Games() {
   const [slug, setSlug] = useState<string | null>(null);
   const current = slug ?? games.data?.[0]?.slug ?? null;
   return (
-    <div className="px-8 pb-10 pt-1 grid grid-cols-[260px_minmax(0,1fr)] gap-6 max-w-[1300px]">
+    <div className="px-4 sm:px-8 pb-10 pt-1 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-6 max-w-[1300px]">
       <div className="space-y-4">
         <Card className="p-3">
           {(games.data ?? []).map((g) => (

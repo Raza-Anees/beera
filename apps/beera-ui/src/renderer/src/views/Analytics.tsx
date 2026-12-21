@@ -92,8 +92,8 @@ function ImportBox({ job }: { job: string }) {
       <div className="grid grid-cols-2 gap-3">
         <Field label="Platform"><Select value={platform} onChange={(e) => setPlatform(e.target.value)}><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option></Select></Field>
         <Field label="Time after posting"><Select value={age} onChange={(e) => setAge(e.target.value)}>{["1h", "24h", "72h", "7d", "28d"].map((a) => <option key={a} value={a}>{a === "7d" ? "7 days (final score)" : a === "24h" ? "24 hours (early signal)" : a}</option>)}</Select></Field>
-        <Field label="Totals (CSV)"><Textarea rows={3} value={totals} onChange={(e) => setTotals(e.target.value)} placeholder={"Views,1520\nAverage percentage viewed,63.4\nShares,12"} /><input type="file" accept=".csv,.txt" onChange={file(setTotals)} className="mt-1 text-[11.5px] text-dim" /></Field>
-        <Field label="Audience retention (CSV)"><Textarea rows={3} value={retention} onChange={(e) => setRetention(e.target.value)} placeholder={"Video position (%),Absolute audience retention (%)\n0,100\n10,82"} /><input type="file" accept=".csv,.txt" onChange={file(setRetention)} className="mt-1 text-[11.5px] text-dim" /></Field>
+        <Field label="Totals (CSV)"><Textarea rows={3} value={totals} onChange={(e) => setTotals(e.target.value)} placeholder={"Views,1520\nAverage percentage viewed,63.4\nShares,12"} /><input type="file" accept=".csv,.txt" onChange={file(setTotals)} className="mt-1 block w-full max-w-full text-[11.5px] text-dim" /></Field>
+        <Field label="Audience retention (CSV)"><Textarea rows={3} value={retention} onChange={(e) => setRetention(e.target.value)} placeholder={"Video position (%),Absolute audience retention (%)\n0,100\n10,82"} /><input type="file" accept=".csv,.txt" onChange={file(setRetention)} className="mt-1 block w-full max-w-full text-[11.5px] text-dim" /></Field>
       </div>
       <Button className="mt-3" variant="primary" disabled={save.isPending || (!totals.trim() && !retention.trim())} onClick={() => save.mutate()}><Upload size={14} /> Add the numbers</Button>
       {save.error && <div className="mt-2"><ErrorBox error={(save.error as ApiError).error ?? save.error} /></div>}
@@ -152,15 +152,15 @@ export function Analytics() {
   const sel = pick || ov.data?.videos[0]?.job || done[0]?.id || "";
   const scoreOf = (id: string) => ov.data?.videos.find((v) => v.job === id);
   return (
-    <div className="px-8 pb-10 pt-1 max-w-[1300px] space-y-6">
+    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1300px] space-y-6">
       <div className="flex items-end gap-3">
         <Field label="Game" className="w-56"><Select value={chosen} onChange={(e) => setGame(e.target.value)}>{usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}</Select></Field>
         <div className="pb-2 text-[12.5px] text-muted">Numbers come from YouTube Studio exports for now. Once the accounts are connected (Phase 5) I fetch them myself at 1 h, 24 h, 3 days, 7 days and 28 days.</div>
       </div>
       {ov.error && <ErrorBox error={(ov.error as ApiError).error ?? ov.error} />}
-      <div className="grid grid-cols-[260px_minmax(0,1fr)] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-6 items-start">
         <Card className="p-3 space-y-1">
-          {done.length === 0 && <Empty>No finished videos yet.</Empty>}
+          {done.length === 0 && <Empty>No finished videos yet. Once one is made, it shows up here.</Empty>}
           {done.map((j) => {
             const s = scoreOf(j.id);
             return (
@@ -171,10 +171,10 @@ export function Analytics() {
             );
           })}
         </Card>
-        {sel ? <Detail id={sel} /> : <Empty>Pick a finished video.</Empty>}
+        {sel ? <Detail id={sel} /> : <Empty>Pick a finished video on the left to add its YouTube numbers.</Empty>}
       </div>
       {ov.data && (
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 items-start">
           <Card className="p-6">
             <SectionTitle>What each choice earns</SectionTitle>
             {ov.data.recipe.length === 0 ? <div className="text-[12.5px] text-dim">Scores appear once 4 videos have numbers (each is compared with the other 3 or more).</div> : (

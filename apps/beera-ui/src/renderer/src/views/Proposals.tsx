@@ -131,7 +131,7 @@ export function Proposals() {
   const isDaily = report.startsWith("daily-");
   const list = (q.data?.proposals ?? []).filter((p) => p.report === report);
   return (
-    <div className="px-8 pb-10 pt-1 max-w-[1100px] space-y-5">
+    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1100px] space-y-5">
       <Card className="p-5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto text-[12.5px] text-muted max-w-[640px]">

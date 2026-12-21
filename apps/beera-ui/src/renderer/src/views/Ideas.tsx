@@ -68,7 +68,7 @@ function IdeaCard({ idea }: { idea: IdeaRecord }) {
       {(idea.status === "proposed" || idea.status === "duplicate") && (
         <div className="mt-4 flex flex-wrap items-end gap-2">
           <Button variant={idea.status === "proposed" ? "primary" : "secondary"} disabled={act.isPending} onClick={() => act.mutate({ decision: "approve", profile: "test" })}><Clapperboard size={15} /> {idea.status === "proposed" ? "Make this video" : "Make it anyway"}</Button>
-          <Input className="w-64" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why not? (I learn from it)" />
+          <Input className="w-full sm:w-64" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Why not? (I learn from it)" />
           <Button variant="danger" disabled={act.isPending || !why.trim()} onClick={() => act.mutate({ decision: "reject", reason: why })}><X size={15} /> Reject</Button>
         </div>
       )}
@@ -94,7 +94,7 @@ export function Ideas() {
   const all = ideas.data ?? [];
   const list = filter === "open" ? all.filter((i) => i.status === "proposed" || i.status === "duplicate") : all;
   return (
-    <div className="px-8 pb-10 pt-1 max-w-[1240px] space-y-6">
+    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1240px] space-y-6">
       <Card className="p-6 bg-[linear-gradient(160deg,#1e0d1d_0%,#160c16_55%)]">
         <div className="flex flex-wrap items-center gap-4 mb-5">
           <Orb size={48} />
@@ -103,7 +103,7 @@ export function Ideas() {
             <div className="text-[13px] text-muted mt-0.5">I read the game's rules, your notes and the last videos, and I turn away anything too close to what we made.</div>
           </div>
         </div>
-        <div className="grid grid-cols-[1fr_1fr_2fr_auto] items-end gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-[1fr_1fr_2fr_auto] items-end gap-3 [&>*:nth-child(n+3)]:max-md:col-span-2">
           <Field label="Game"><Select value={chosen} onChange={(e) => setGame(e.target.value)}>{usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}</Select></Field>
           <Field label="Format"><Select value={format} onChange={(e) => setFormat(e.target.value)}><option value="short_30">Short, 25-35 s</option><option value="short_60">Short, 45-60 s</option><option value="long">Long, 5-10 min</option></Select></Field>
           <Field label="Trend notes (optional)"><Textarea rows={1} value={trends} onChange={(e) => setTrends(e.target.value)} placeholder="e.g. people love 'one block' challenges this week" /></Field>
@@ -120,8 +120,8 @@ export function Ideas() {
           </button>
         ))}
       </div>
-      {list.length === 0 ? <Empty>{all.length ? "Nothing waiting. Write a new batch above." : "No ideas yet for this game."}</Empty> : (
-        <div className="grid grid-cols-2 gap-4">{list.map((i) => <IdeaCard key={i.id} idea={i} />)}</div>
+      {list.length === 0 ? <Empty>{all.length ? "Every idea has been decided. Write a new batch above." : "No ideas yet for this game. Press the button above and I'll write ten."}</Empty> : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">{list.map((i) => <IdeaCard key={i.id} idea={i} />)}</div>
       )}
     </div>
   );
