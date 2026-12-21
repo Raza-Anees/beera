@@ -15,6 +15,9 @@ import { loadSettings, saveSettings } from "./settings.ts";
 import { detectAll } from "./tools.ts";
 import { createServer } from "./server.ts";
 import { BeeraError } from "./errors.ts";
+import { CreativeStore } from "./creative.ts";
+import { Ollama, providerFor } from "./llm.ts";
+import type { LlmStatus } from "@beera/shared";
 
 function alive(pid: number) {
   try {
@@ -43,6 +46,7 @@ export class Core {
   runner: Runner;
   workers: Workers;
   games: Games;
+  creative: CreativeStore;
   startedAt = now();
   owner = `core-${process.pid}-${randomBytes(3).toString("hex")}`;
   private toolCache: ToolInfo[] | null = null;
@@ -53,6 +57,7 @@ export class Core {
   constructor(home?: string) {
     this.p = paths(home);
     this.db = openDb(this.p.db);
+    this.creative = new CreativeStore(this.db);
     const s = loadSettings(this.db);
     this.queue = new Queue(this.db, this.events, { leaseMs: s.lease_seconds * 1000 });
     this.runner = new Runner(this.queue, this.events, this.owner, this.stageEnv());
@@ -76,6 +81,8 @@ export class Core {
         return t.path;
       },
       versions: async () => Object.fromEntries((await this.tools()).map((t) => [t.id, t.version])),
+      creative: this.creative,
+      llm: () => providerFor(this.settings().llm),
       game: (slug: string) => {
         try {
           return this.games.read(slug).profile ?? null;
@@ -115,7 +122,10 @@ export class Core {
 
   createJob(input: NewJob) {
     const parsed = NewJobSchema.parse(input);
-    if (parsed.kind === "video") {
+    if (parsed.kind === "video" && parsed.options.from_idea && parsed.idea === undefined) {
+      const idea = this.creative.get(parsed.options.from_idea);
+      if (!idea || idea.status !== "approved") throw new BeeraError("bad_input", "That idea is not approved.");
+    } else if (parsed.kind === "video") {
       // catch a broken idea now, not minutes later in the script stage
       const r = Idea.safeParse(parsed.idea);
       if (!r.success) {
@@ -126,6 +136,37 @@ export class Core {
     writeManifest(this.queue, job.id);
     this.workers.tick();
     return job;
+  }
+
+  /** Approve an idea: it becomes a video job; the script stage has the model write its shot list. Nothing is posted. */
+  approveIdea(id: string, profile: "smoke" | "test" | "final" = "test") {
+    const idea = this.creative.get(id);
+    if (!idea) throw new BeeraError("bad_input", `No idea ${id}.`);
+    if (idea.status !== "proposed" && idea.status !== "duplicate") throw new BeeraError("bad_input", `This idea is already ${idea.status}.`);
+    this.creative.decide(id, "approved", idea.status === "duplicate" ? [...idea.reasons, "You approved it anyway."] : idea.reasons);
+    const job = this.createJob({ game: idea.game_slug, kind: "video", format: idea.format, title: idea.draft.title_lines.join(" "),
+      options: { profile, from_idea: id } });
+    return this.creative.decide(id, "approved", null, job.id);
+  }
+
+  rejectIdea(id: string, reason: string) {
+    const idea = this.creative.get(id);
+    if (!idea) throw new BeeraError("bad_input", `No idea ${id}.`);
+    if (idea.status === "approved" || idea.status === "used") throw new BeeraError("bad_input", `This idea is already ${idea.status}.`);
+    return this.creative.decide(id, "rejected", [reason]);
+  }
+
+  /** Is the language model there: Ollama running, and the two models downloaded. */
+  async llmStatus(): Promise<LlmStatus> {
+    const s = this.settings().llm;
+    const month = this.creative.month();
+    const base = { provider: s.provider, model: s.model, embed_model: s.embed_model, url: s.ollama_url,
+      spent_this_month_usd: month.usd, calls_this_month: month.calls };
+    if (s.provider !== "ollama") return { ...base, running: false, models: [], ready: false, missing: [s.model, s.embed_model] };
+    const models = (await new Ollama(s).models()) ?? null;
+    const have = (m: string) => (models ?? []).some((x) => x === m || x === `${m}:latest` || x.split(":")[0] === m);
+    const missing = [s.model, s.embed_model].filter((m) => !have(m));
+    return { ...base, running: models !== null, models: models ?? [], ready: models !== null && missing.length === 0, missing };
   }
 
   /** Only one core may run per Beera folder. A lock left by a crashed core is taken over. */

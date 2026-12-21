@@ -29,7 +29,8 @@ export const PIPELINE: StageDef[] = [
 // A real short from a typed idea. Phase 3 adds the quality checks after the edit; ideas, uniqueness
 // and titles come in Phase 4. Blender stages share the gpu pool so only one Blender runs at a time.
 export const VIDEO_PIPELINE: StageDef[] = [
-  { name: "script", title: "Script and shot list", pool: "cpu", weight: 1, max_attempts: 1, timeout_s: 60 },
+  // a typed idea takes a second; an approved idea is written into a shot list by the language model
+  { name: "script", title: "Script and shot list", pool: "net", weight: 1, max_attempts: 2, timeout_s: 1800 },
   { name: "voice", title: "Voice and word timing", pool: "cpu", weight: 3, max_attempts: 2, timeout_s: 1800 },
   { name: "sound", title: "Music and sound effects", pool: "cpu", weight: 1, max_attempts: 2, timeout_s: 600 },
   { name: "scene", title: "Scene build", pool: "gpu", weight: 2, max_attempts: 2, timeout_s: 1200 },
@@ -38,7 +39,17 @@ export const VIDEO_PIPELINE: StageDef[] = [
   { name: "edit", title: "Edit", pool: "cpu", weight: 4, max_attempts: 2, timeout_s: 3600 },
   { name: "qc", title: "Quality checks", pool: "cpu", weight: 2, max_attempts: 2, timeout_s: 1800 },
   { name: "thumbnail", title: "Thumbnail", pool: "gpu", weight: 2, max_attempts: 2, timeout_s: 1800 },
+  // Phase 4: titles, description, tags per platform (the model writes them for an approved idea), and
+  // the title and thumbnail compared with earlier videos
+  { name: "metadata", title: "Titles and tags", pool: "net", weight: 1, max_attempts: 2, timeout_s: 1800 },
   { name: "package", title: "Package", pool: "cpu", weight: 1, max_attempts: 2, timeout_s: 900 },
 ];
 
-export const pipelineFor = (kind: string): StageDef[] => (kind === "video" ? VIDEO_PIPELINE : PIPELINE);
+// Phase 4: the language model writes a batch of ideas; the gate turns away the ones too close to earlier work
+export const IDEAS_PIPELINE: StageDef[] = [
+  { name: "ideation", title: "Write ideas", pool: "net", weight: 4, max_attempts: 2, timeout_s: 3600 },
+  { name: "uniqueness", title: "Uniqueness check", pool: "cpu", weight: 1, max_attempts: 2, timeout_s: 900 },
+];
+
+export const pipelineFor = (kind: string): StageDef[] =>
+  kind === "video" ? VIDEO_PIPELINE : kind === "ideas" ? IDEAS_PIPELINE : PIPELINE;

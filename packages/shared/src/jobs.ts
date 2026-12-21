@@ -29,8 +29,9 @@ export const StageError = z.object({
 });
 export type StageError = z.infer<typeof StageError>;
 
-// dummy: practice stages (Phase 1). video: a real short from a typed idea (Phase 2)
-export const JobKind = z.enum(["dummy", "video"]);
+// dummy: practice stages (Phase 1). video: a real short from a typed idea (Phase 2) or an approved
+// idea (Phase 4). ideas: the language model writes a batch of ideas and the uniqueness gate checks them.
+export const JobKind = z.enum(["dummy", "video", "ideas"]);
 export const PROFILES = ["smoke", "test", "final"] as const;
 export const FAULTS = ["silence", "freeze", "loudness", "black"] as const;
 export type Fault = (typeof FAULTS)[number];
@@ -49,7 +50,13 @@ export const NewJob = z.object({
     profile: z.enum(PROFILES).default("test"),
     // video jobs, for testing the quality checks: the edit spoils its first output on purpose
     break: z.array(z.enum(FAULTS)).default([]),
-  }).default({ seconds: 40, fail_once: "", profile: "test", break: [] }),
+    // ideas jobs: how many ideas to write, and anything you want the writer to know this time
+    count: z.number().int().min(1).max(20).default(10),
+    notes: z.string().max(2000).default(""),
+    trends: z.string().max(2000).default(""),
+    // video jobs from an approved idea: the model writes the shot list in the script stage
+    from_idea: z.string().default(""),
+  }).default({ seconds: 40, fail_once: "", profile: "test", break: [], count: 10, notes: "", trends: "", from_idea: "" }),
   // video jobs: the idea, checked against the Idea rules by the script stage
   idea: z.unknown().optional(),
 });

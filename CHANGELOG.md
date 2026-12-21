@@ -1,5 +1,30 @@
 # Changelog
 
+## Phase 4: Beera writes the ideas (2026-12-18)
+
+What works (details in docs/PHASE4.md):
+- **Ideas screen.** *Write 10 ideas* starts an `ideas` job. A free local model (Ollama) writes the ideas, and the uniqueness gate turns away the ones too close to earlier work. The checks are meaning, recipe, hook type and title.
+- **Approving an idea makes a video job.** The model writes the shot list, and the usual rules check it. Broken answers are sent back with their problems, up to 3 tries. Nothing is posted.
+- **Rejecting an idea needs a reason.** The next batch is told about it, along with your review notes.
+- **Every model call is logged** with its prompt version, tokens, time and cost. Settings > Models shows this month's calls and money ($0 with Ollama), and lets you choose the models.
+- **Claude is not set up.** Choosing it fails with a plain message instead of spending money.
+- **Database migration 3** adds the `ideas` and `llm_calls` tables. New routes: `GET /api/llm`, `GET /api/ideas`, `POST /api/ideas/:id/decide`.
+- **A Titles and tags stage**, so a video job now has 11 stages.
+  - For a video from an approved idea, the model writes the YouTube, Instagram and Facebook words. An answer is sent back when its title is too long or copies a used one, or it leaves out the game's hashtags or call to action.
+  - A typed idea needs no model.
+- **Before posting, on the Approve screen:** warnings when the title or the thumbnail is too much like an earlier video's (a 64-bit picture hash). They only warn; you decide.
+- **78 tests.** A fake model stands in for Ollama.
+- **Checked on a real smoke video** (job 20261218-173628-2166): all 11 stages ran. It repeats an earlier video, so both warnings fired: the title is 100% alike, and only 2 of 64 thumbnail bits differ.
+
+Fixed:
+- **The final-mix listener could crash.** On some audio, faster-whisper's word timing fails with an IndexError (a bug in that library). The checks then blamed the edit and re-ran it twice for nothing.
+  - The listener now listens again without word timing; on the crashing audio it heard 82 of 82 words.
+  - A listener crash now retries the checks instead of re-running the edit.
+
+Not done yet:
+- No run with a real model. Ollama goes on the gaming PC; the steps are in docs/PHASE4.md.
+- No thumbnail variants to choose from.
+
 ## Phase 3: quality checks, automatic re-runs, approval queue (2026-12-18)
 
 What works:

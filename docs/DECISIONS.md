@@ -38,6 +38,10 @@ Change any of them here, or tell me in chat.
 - Writing jobs and renders take turns on the GPU, so ideas are written in the daytime and renders run at night.
 - Installing Ollama means downloading it from ollama.com. I'll ask before I do that.
 
+## Decided later
+
+- **Ollama goes on the gaming PC**, not this work PC (2026-12-18, "Later, on gaming PC"). The setup steps are in docs/PHASE4.md, *On the gaming PC*.
+
 ## Still open
 
 - **7. Music.**

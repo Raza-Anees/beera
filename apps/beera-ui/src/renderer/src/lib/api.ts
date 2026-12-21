@@ -94,6 +94,7 @@ function onEvent(ev: CoreEvent) {
       upsertJob(ev.job);
       void queryClient.invalidateQueries({ queryKey: ["status"] });
       if (ev.job.status === "done" || ev.job.review.status !== "none") void queryClient.invalidateQueries({ queryKey: ["reviews"] });
+      if (ev.job.kind === "ideas" || ev.job.kind === "video") void queryClient.invalidateQueries({ queryKey: ["ideas"] });
       break;
     case "stage":
       upsertStage(ev.stage);

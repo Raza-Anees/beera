@@ -10,6 +10,8 @@ import { BeeraError, toStageError } from "./errors.ts";
 import { now, VERSION } from "./config.ts";
 import { runPractice } from "./stages/practice.ts";
 import { VIDEO_STAGES } from "./stages/video/index.ts";
+import { IDEAS_STAGES, type CreativeStore } from "./creative.ts";
+import type { LlmProvider } from "./llm.ts";
 
 /** What a stage can reach outside its job: the tools, the settings and the game profiles. */
 export type StageEnv = {
@@ -19,6 +21,8 @@ export type StageEnv = {
   tool: (id: ToolId) => Promise<string>;       // the tool's path, or a tool_missing error
   versions: () => Promise<Record<string, string | null>>;
   game: (slug: string) => GameProfile | null;
+  creative?: CreativeStore;                    // ideas and the model-call log (Phase 4)
+  llm?: () => LlmProvider;                     // the language model chosen in Settings > Models
 };
 
 const noEnv: StageEnv = {
@@ -51,7 +55,7 @@ export const stageDir = (jobFolder: string, idx: number, name: string) =>
 // a "dummy" job runs practice stages (Phase 1); a "video" job runs the real ones (Phase 2)
 export function stageFor(job: Job, stage: Stage): StageFn {
   if (job.kind === "dummy") return runPractice;
-  const fn = job.kind === "video" ? VIDEO_STAGES[stage.name] : undefined;
+  const fn = job.kind === "video" ? VIDEO_STAGES[stage.name] : job.kind === "ideas" ? IDEAS_STAGES[stage.name] : undefined;
   if (!fn) throw new BeeraError("bad_input", `No stage code for "${stage.name}" in a ${job.kind} job.`);
   return fn;
 }

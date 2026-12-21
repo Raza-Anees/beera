@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { RefreshCw, Save, CheckCircle2, XCircle, MinusCircle } from "lucide-react";
-import type { Settings, ToolInfo } from "@beera/shared";
+import type { LlmStatus, Settings, ToolInfo } from "@beera/shared";
 import { api, ApiError, queryClient, statusQuery } from "../lib/api";
 import { Button, Card, ErrorBox, Field, Input, SectionTitle } from "../components/ui";
 
@@ -64,7 +64,7 @@ function Pools({ settings }: { settings: Settings }) {
         <Field label="CPU jobs at once" hint="Voice, word timing, ffmpeg, Remotion.">
           <Input type="number" min={1} max={32} value={s.pools.cpu} onChange={(e) => pool("cpu", Number(e.target.value))} />
         </Field>
-        <Field label="Network jobs at once" hint="Claude calls, uploads.">
+        <Field label="Network jobs at once" hint="Language-model calls, uploads.">
           <Input type="number" min={1} max={8} value={s.pools.net} onChange={(e) => pool("net", Number(e.target.value))} />
         </Field>
         <Field label="Python venv folder" className="col-span-3" hint="Leave empty to find it (python/.venv, or the climb-short venv).">
@@ -73,6 +73,43 @@ function Pools({ settings }: { settings: Settings }) {
         <Field label="Remotion project folder" className="col-span-3" hint="Leave empty to find it (remotion/, or the mc-shorts project).">
           <Input className="font-mono text-[12px]" value={s.remotion_project} onChange={(e) => setS({ ...s, remotion_project: e.target.value })} />
         </Field>
+      </div>
+      <Button className="mt-3" variant="primary" onClick={() => save.mutate()} disabled={save.isPending}><Save size={13} /> Save</Button>
+      {save.error && <div className="mt-2"><ErrorBox error={(save.error as ApiError).error} /></div>}
+    </Card>
+  );
+}
+
+// Phase 4: the language model. Ollama is free and runs here; Claude costs money and is not set up.
+function Models({ settings }: { settings: Settings }) {
+  const [m, setM] = useState(settings.llm);
+  useEffect(() => setM(settings.llm), [settings]);
+  const status = useQuery({ queryKey: ["llm"], queryFn: () => api<LlmStatus>("GET", "/api/llm"), refetchInterval: 15000 });
+  const save = useMutation({
+    mutationFn: () => api<Settings>("PUT", "/api/settings", { llm: m }),
+    onSuccess: (d) => { queryClient.setQueryData(["settings"], d); void queryClient.invalidateQueries({ queryKey: ["llm"] }); },
+  });
+  const s = status.data;
+  return (
+    <Card className="p-6">
+      <SectionTitle>Models</SectionTitle>
+      <div className="mb-3 text-[12.5px] text-muted">
+        {!s ? "Checking..." : s.ready ? <><CheckCircle2 size={13} className="inline -mt-0.5 text-accent-soft" /> Ollama is running and both models are here.</>
+          : !s.running ? <><XCircle size={13} className="inline -mt-0.5 text-warn" /> Ollama is not running at {s.url}.</>
+          : <><MinusCircle size={13} className="inline -mt-0.5 text-warn" /> Not downloaded yet: {s.missing.join(", ")}</>}
+        {s && <div className="mt-1 text-dim">{s.calls_this_month} model calls this month, ${s.spent_this_month_usd.toFixed(2)} spent.</div>}
+      </div>
+      <div className="space-y-3">
+        <Field label="Writes ideas and scripts" hint="Free, runs on this PC. qwen2.5:7b fits in 8 GB; qwen2.5:14b writes better on the 6800 XT.">
+          <Input value={m.model} onChange={(e) => setM({ ...m, model: e.target.value })} />
+        </Field>
+        <Field label="Compares meaning (similarity)">
+          <Input value={m.embed_model} onChange={(e) => setM({ ...m, embed_model: e.target.value })} />
+        </Field>
+        <Field label="Ollama address">
+          <Input value={m.ollama_url} onChange={(e) => setM({ ...m, ollama_url: e.target.value })} />
+        </Field>
+        <div className="text-[12px] text-dim">Claude is off: it costs money. Ask me if you ever want it, with a monthly budget.</div>
       </div>
       <Button className="mt-3" variant="primary" onClick={() => save.mutate()} disabled={save.isPending}><Save size={13} /> Save</Button>
       {save.error && <div className="mt-2"><ErrorBox error={(save.error as ApiError).error} /></div>}
@@ -113,6 +150,7 @@ export function SettingsView() {
       </div>
       <div className="space-y-5">
         <Pools settings={settings.data} />
+        <Models settings={settings.data} />
         <CoreBox />
       </div>
     </div>

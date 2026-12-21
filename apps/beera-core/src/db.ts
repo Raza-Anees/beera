@@ -42,6 +42,42 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE jobs ADD COLUMN rework_json TEXT;
   CREATE INDEX jobs_review ON jobs(review_status, game_slug);
   `,
+  // 3: Phase 4, ideas from the language model and a log of every model call
+  `
+  CREATE TABLE ideas (
+    id TEXT PRIMARY KEY,
+    game_slug TEXT NOT NULL,
+    batch_job TEXT NOT NULL,
+    format TEXT NOT NULL,
+    status TEXT NOT NULL,
+    draft_json TEXT NOT NULL,
+    reasons_json TEXT NOT NULL DEFAULT '[]',
+    similarity REAL,
+    embedding_json TEXT,
+    video_job TEXT,
+    prompt TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+  );
+  CREATE INDEX ideas_game ON ideas(game_slug, status, created_at);
+  CREATE TABLE llm_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    job_id TEXT,
+    stage TEXT,
+    prompt TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    ms INTEGER NOT NULL DEFAULT 0,
+    ok INTEGER NOT NULL,
+    error TEXT
+  );
+  CREATE INDEX llm_calls_at ON llm_calls(at);
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };

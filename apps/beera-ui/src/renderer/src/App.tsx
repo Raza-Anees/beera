@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Clapperboard, Gamepad2, Settings2, Power, BadgeCheck } from "lucide-react";
+import { Clapperboard, Gamepad2, Settings2, Power, BadgeCheck, Sparkles } from "lucide-react";
 import type { Job } from "@beera/shared";
 import { api, statusQuery, useLink } from "./lib/api";
 import { Button, Orb, cn } from "./components/ui";
 import { Jobs } from "./views/Jobs";
 import { Approvals } from "./views/Approvals";
+import { Ideas } from "./views/Ideas";
 import { Games } from "./views/Games";
 import { SettingsView } from "./views/Settings";
 
 const VIEWS = [
   { id: "jobs", label: "Videos", icon: Clapperboard, say: "Tell me a story and I'll make the video." },
+  { id: "ideas", label: "Ideas", icon: Sparkles, say: "New ideas, never too close to what we made." },
   { id: "approve", label: "Approve", icon: BadgeCheck, say: "Finished videos wait here for your yes. I never post without it." },
   { id: "games", label: "Games", icon: Gamepad2, say: "The games I make videos for, and their rules." },
   { id: "settings", label: "Settings", icon: Settings2, say: "My tools, my work pools and the core." },
@@ -117,7 +119,8 @@ export function App() {
         </header>
         <div key={view} className="relative flex-1 overflow-auto">
           {view === "jobs" && <Jobs />}
-          {view === "approve" && <Approvals />}
+          {view === "ideas" && <Ideas />}
+        {view === "approve" && <Approvals />}
           {view === "games" && <Games />}
           {view === "settings" && <SettingsView />}
         </div>

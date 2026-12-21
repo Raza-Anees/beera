@@ -163,6 +163,29 @@ export function createServer(core: Core, token: string) {
       return { file, text: existsSync(file) ? readFileSync(file, "utf8").slice(-200_000) : "" };
     }],
 
+    // Phase 4: ideas from the language model. Approving one makes a video job; nothing is posted.
+    ["GET", /^\/api\/llm$/, () => core.llmStatus()],
+    ["GET", /^\/api\/ideas$/, (_m, _b, url) => core.creative.list({
+      status: url.searchParams.get("status") ?? undefined, game: url.searchParams.get("game") ?? undefined,
+      batch: url.searchParams.get("batch") ?? undefined, limit: Number(url.searchParams.get("limit") ?? 100) || 100,
+    })],
+    ["POST", /^\/api\/ideas\/([\w-]+)\/decide$/, (m, b) => {
+      const reason = typeof b.reason === "string" ? b.reason.trim() : "";
+      if (b.decision === "approve") {
+        const profile = b.profile === "smoke" || b.profile === "final" ? b.profile : "test";
+        const idea = core.approveIdea(m[1]!, profile);
+        audit(core.db, "user", "idea.approve", { id: idea.id, game: idea.game_slug, video_job: idea.video_job });
+        return idea;
+      }
+      if (b.decision === "reject") {
+        if (!reason) throw new BeeraError("bad_input", "Say why, so the next ideas can learn from it.");
+        const idea = core.rejectIdea(m[1]!, reason);
+        audit(core.db, "user", "idea.reject", { id: idea.id, game: idea.game_slug, reason: reason.slice(0, 200) });
+        return idea;
+      }
+      throw new BeeraError("bad_input", "Say approve or reject.");
+    }],
+
     ["GET", /^\/api\/settings$/, () => core.settings()],
     ["PUT", /^\/api\/settings$/, (_m, b) => {
       const s = core.saveSettings(b);

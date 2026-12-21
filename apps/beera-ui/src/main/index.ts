@@ -97,9 +97,10 @@ async function capture(dir: string) {
     await wait(Number(process.env.BEERA_CAPTURE_WAIT ?? 1800));
     const img = await win!.webContents.capturePage();
     writeFileSync(path.join(dir, `${view.replace(/[^\w-]+/g, "_")}.png`), img.toPNG());
-    // BEERA_CAPTURE_SCROLL=1 also saves the bottom of the screen (the job list under the form)
+    // BEERA_CAPTURE_SCROLL=1 also saves the bottom of the screen (the job list under the form); 0.5 saves the middle
     if (process.env.BEERA_CAPTURE_SCROLL) {
-      await win!.webContents.executeJavaScript(`document.querySelectorAll("*").forEach((e) => { if (e.scrollHeight > e.clientHeight + 50) e.scrollTop = e.scrollHeight; })`);
+      const f = Math.min(1, Math.max(0, Number(process.env.BEERA_CAPTURE_SCROLL) || 1));
+      await win!.webContents.executeJavaScript(`document.querySelectorAll("*").forEach((e) => { if (e.scrollHeight > e.clientHeight + 50) e.scrollTop = (e.scrollHeight - e.clientHeight) * ${f}; })`);
       win!.webContents.invalidate(); // a hidden window may not repaint on its own after a scroll
       await wait(1500);
       const low = await win!.webContents.capturePage();
