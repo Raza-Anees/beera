@@ -48,7 +48,7 @@ export const Idea = z.object({
   voice_speed: z.number().min(0.7).max(1.3).default(1.0),
   mood: z.enum(MOODS).default("warm"),
   look: z.enum(LOOKS).default("vivid"),
-  beats: z.array(Beat).min(2, "at least 2 beats").max(16),
+  beats: z.array(Beat).min(2, "at least 2 beats").max(120),       // per format: BEAT_LIMIT
   end_card: z.array(line(18)).min(1).max(3),
   thumb: z.array(line(18)).min(1).max(3),
   thumb_beat: z.number().int().min(0).default(0),
@@ -76,11 +76,22 @@ export type IdeaInput = z.input<typeof Idea>;
 
 /** Seconds per format, and the time kept before the first word and after the last one. */
 // duration is what the voice is laid out for; the video ends `tail` after the last word, kept within min..max
+// long (Phase 8): 5 to 10 minutes, landscape 1920x1080, for YouTube. Its voice is laid out for up to 10
+// minutes and the video ends `tail` after the last word; a script that cannot reach 5 minutes is sent back.
 export const FORMAT_TIMING = {
-  short_30: { duration: 30, min: 25, max: 35, lead: 1.3, tail: 2.6 },
-  short_60: { duration: 60, min: 45, max: 60, lead: 1.5, tail: 3.4 },
-  long: null,
+  short_30: { duration: 30, min: 25, max: 35, lead: 1.3, tail: 2.6, landscape: false },
+  short_60: { duration: 60, min: 45, max: 60, lead: 1.5, tail: 3.4, landscape: false },
+  long: { duration: 600, min: 300, max: 600, lead: 2.0, tail: 6.0, landscape: true },
 } as const;
+export type FormatName = keyof typeof FORMAT_TIMING;
+
+/** Most beats a script may have: a short is a handful of lines, a long video is chapters of them. */
+export const BEAT_LIMIT: Record<FormatName, number> = { short_30: 16, short_60: 16, long: 120 };
+
+/** The finished picture: tall for Shorts and Reels, wide for a long YouTube video. */
+export function frameSize(format: FormatName): [number, number] {
+  return FORMAT_TIMING[format].landscape ? [1920, 1080] : [1080, 1920];
+}
 
 // Kokoro am_liam at speed 1.0 says about 4 words a second once silence is trimmed (measured: 19 words in
 // 4.7 s); 3.4 leaves room for long words. The voice stage still speeds up a little if a script runs long.
@@ -96,6 +107,14 @@ export function maxWords(format: keyof typeof FORMAT_TIMING, beats: number, spee
   if (!f) return 0;
   const room = f.duration - f.lead - f.tail - 0.35 * (beats - 1);
   return Math.floor(room * WORDS_PER_SECOND * Math.min(1.3, speed * 1.15));
+}
+
+/** Fewest words that can fill the format's shortest length (only the long format has a floor). */
+export function minWords(format: FormatName, speed = 1.0) {
+  const f = FORMAT_TIMING[format];
+  if (!f.landscape) return 0;
+  // Kokoro speaks about 4 words a second; 3.6 with the pauses between beats
+  return Math.ceil((f.min - f.lead - f.tail) * 3.6 * Math.min(1.3, speed));
 }
 
 export const EXAMPLE_IDEA: IdeaInput = {

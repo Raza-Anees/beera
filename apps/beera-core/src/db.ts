@@ -116,6 +116,20 @@ export const MIGRATIONS: string[] = [
     check_json TEXT
   );
   `,
+  // 6: Phase 8, the daily plan: jobs made by it wait for the night to use the GPU; what each day planned
+  `
+  ALTER TABLE jobs ADD COLUMN night INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE plan_days (
+    day TEXT NOT NULL,
+    game_slug TEXT NOT NULL,
+    format TEXT NOT NULL,
+    wanted INTEGER NOT NULL,
+    made_json TEXT NOT NULL,
+    notes_json TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (day, game_slug, format)
+  );
+  `,
 ];
 
 export type Db = BetterSQLite3Database<typeof schema> & { $client: Database.Database };

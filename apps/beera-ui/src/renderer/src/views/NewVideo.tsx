@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Clapperboard, Plus, Trash2, Braces, RotateCcw } from "lucide-react";
 import {
   ACTIONS, CAMERAS, CAMERA_LABEL, EXAMPLE_IDEA, FORMAT_TIMING, Idea, LOOKS, MOODS, SFX, SUBJECTS, TIMES, WEATHER,
-  maxWords, wordCount, type IdeaInput, type Job,
+  maxWords, minWords, wordCount, type IdeaInput, type Job,
 } from "@beera/shared";
 import { api, ApiError, queryClient } from "../lib/api";
 import type { GameEntry } from "./Games";
@@ -114,8 +114,8 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
   const [game, setGame] = useState("");
   const chosen = game || usable.find((g) => /minecraft/i.test(g.slug))?.slug || usable[0]?.slug || "";
   const profileFormats = usable.find((g) => g.slug === chosen)?.profile?.formats_enabled ?? [];
-  const formats = (["short_30", "short_60"] as const).filter((f) => profileFormats.includes(f));
-  const [format, setFormat] = useState<"short_30" | "short_60">("short_30");
+  const formats = (["short_30", "short_60", "long"] as const).filter((f) => profileFormats.includes(f));
+  const [format, setFormat] = useState<"short_30" | "short_60" | "long">("short_30");
   const fmt = formats.includes(format) ? format : formats[0] ?? "short_30";
   const [profile, setProfile] = useState<"test" | "final" | "smoke">("test");
   const [spoil, setSpoil] = useState(false);
@@ -132,6 +132,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
   const words = wordCount({ beats: beats.map((b) => ({ text: b.text })) as never });
   const fit = maxWords(fmt, Math.max(1, beats.length), idea.voice_speed ?? 1);
   const tooLong = words > fit;
+  const least = minWords(fmt, idea.voice_speed ?? 1);
 
   const start = useMutation({
     mutationFn: () => api<Job>("POST", "/api/jobs", {
@@ -153,8 +154,8 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
         </Field>
         <Field label="Format">
           <Select value={fmt} onChange={(e) => setFormat(e.target.value as typeof format)}>
-            {formats.map((f) => <option key={f} value={f}>{f === "short_30" ? "Short, 25-35 s" : "Short, 45-60 s"}</option>)}
-            {formats.length === 0 && <option value="short_30">turn on a short format in the game profile</option>}
+            {formats.map((f) => <option key={f} value={f}>{f === "short_30" ? "Short, 25-35 s" : f === "short_60" ? "Short, 45-60 s" : "Long, 5-10 min (wide)"}</option>)}
+            {formats.length === 0 && <option value="short_30">turn on a format in the game profile</option>}
           </Select>
         </Field>
         <Field label="Quality" hint={PROFILE_HELP[profile]}>
@@ -246,12 +247,12 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
         </div>
       )}
       <div className="flex items-center gap-4 flex-wrap pt-1">
-        <Button size="lg" variant="primary" onClick={() => start.mutate()} disabled={start.isPending || !check.success || tooLong || !chosen}>
+        <Button size="lg" variant="primary" onClick={() => start.mutate()} disabled={start.isPending || !check.success || tooLong || words < least || !chosen}>
           <Clapperboard size={17} /> Make the video
         </Button>
         <div className="min-w-[220px]">
           <div className={cn("text-[12.5px] tabular-nums mb-1.5", tooLong ? "text-bad" : "text-muted")}>
-            {words} words · about {fit} fit in {FORMAT_TIMING[fmt]?.duration ?? 30} s{tooLong ? ` · cut ${words - fit}` : ""}
+            {words} words · about {fit} fit in {FORMAT_TIMING[fmt]?.duration ?? 30} s{tooLong ? ` · cut ${words - fit}` : ""}{words < least ? ` · a long video needs at least ${least}` : ""}
           </div>
           <div className="h-1.5 rounded-full bg-chip overflow-hidden">
             <div className={cn("h-full rounded-full", tooLong ? "bg-bad" : "bg-brand")} style={{ width: `${Math.min(100, (words / Math.max(1, fit)) * 100)}%` }} />

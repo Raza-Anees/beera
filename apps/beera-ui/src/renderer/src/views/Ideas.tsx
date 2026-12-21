@@ -105,7 +105,7 @@ export function Ideas() {
         </div>
         <div className="grid grid-cols-[1fr_1fr_2fr_auto] items-end gap-3">
           <Field label="Game"><Select value={chosen} onChange={(e) => setGame(e.target.value)}>{usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}</Select></Field>
-          <Field label="Format"><Select value={format} onChange={(e) => setFormat(e.target.value)}><option value="short_30">Short, 25-35 s</option><option value="short_60">Short, 45-60 s</option></Select></Field>
+          <Field label="Format"><Select value={format} onChange={(e) => setFormat(e.target.value)}><option value="short_30">Short, 25-35 s</option><option value="short_60">Short, 45-60 s</option><option value="long">Long, 5-10 min</option></Select></Field>
           <Field label="Trend notes (optional)"><Textarea rows={1} value={trends} onChange={(e) => setTrends(e.target.value)} placeholder="e.g. people love 'one block' challenges this week" /></Field>
           <Button size="lg" variant="primary" disabled={start.isPending || !chosen} onClick={() => start.mutate()}><Sparkles size={17} /> Write 10 ideas</Button>
         </div>

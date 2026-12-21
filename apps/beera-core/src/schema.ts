@@ -31,6 +31,8 @@ export const jobs = sqliteTable("jobs", {
   review_notes: text("review_notes").notNull().default(""),
   reviewed_at: text("reviewed_at"),
   rework_json: text("rework_json"),
+  // Phase 8: 1 = made by the daily plan; its GPU stages wait for the night window
+  night: integer("night").notNull().default(0),
 });
 
 export const jobStages = sqliteTable("job_stages", {

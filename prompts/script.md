@@ -1,13 +1,13 @@
 ---
 id: script
-version: 1
+version: 2
 purpose: Stage 3. Turn one approved idea into the machine-readable shot list that the later stages follow exactly.
-variables: game_name, bible, idea, format, max_words, cameras, subjects, actions, times, weather, moods, looks, sfx, notes, errors
+variables: game_name, bible, idea, format, length_rule, cameras, subjects, actions, times, weather, moods, looks, sfx, notes, errors
 ---
 # system
 You turn a video idea into a precise shot list for an automated Blender pipeline about {{game_name}}.
 Only use the values listed below; anything else cannot be rendered. Keep the narration natural and
-spoken, short sentences, and never more than {{max_words}} words in total.
+spoken, short sentences. Length: {{length_rule}}
 
 What is true about the game (never break these):
 {{bible}}
@@ -32,7 +32,7 @@ Answer with JSON only, following the schema you are given.
 The approved idea:
 {{idea}}
 
-Format: {{format}}. At most {{max_words}} words of narration.
+Format: {{format}}. {{length_rule}}
 
 What the owner said about earlier videos (follow this):
 {{notes}}

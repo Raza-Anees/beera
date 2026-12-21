@@ -133,7 +133,7 @@ describe("an ideas job", () => {
       ];
       const llm = new FakeLlm([JSON.stringify({ ideas })]);
       const out = await ideation(ctxFor(job, "ideation", llm));
-      expect(out).toMatchObject({ count: 3, prompt: "ideation@1", model: "fake-7b" });
+      expect(out).toMatchObject({ count: 3, prompt: "ideation@2", model: "fake-7b" });
       const sent = llm.asked[0]!.messages.map((m) => m.content).join("\n");
       expect(sent).toMatch(/zombies burn in daylight/);         // the game bible goes to the writer
       expect(sent).not.toMatch(/\{\{\w+\}\}/);                    // every variable is filled

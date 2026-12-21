@@ -19,7 +19,8 @@ import { detectAll } from "./tools.ts";
 import { createServer } from "./server.ts";
 import { BeeraError } from "./errors.ts";
 import { CreativeStore, askJson } from "./creative.ts";
-import { Improver, type Week } from "./improve.ts";
+import { Improver, localDate, type Week } from "./improve.ts";
+import { Planner, backupDb, backups, folderBytes, nextOpen, runCleanup, scanCleanup } from "./planner.ts";
 import { loadPrompt, fill } from "./prompts.ts";
 import { MetricStore } from "./analytics.ts";
 import { Learning } from "./learning.ts";
@@ -56,6 +57,7 @@ export class Core {
   creative: CreativeStore;
   learning: Learning;
   improver: Improver;
+  planner: Planner;
   private weeklyTimer: ReturnType<typeof setInterval> | null = null;
   startedAt = now();
   owner = `core-${process.pid}-${randomBytes(3).toString("hex")}`;
@@ -80,6 +82,13 @@ export class Core {
     });
     this.runner = new Runner(this.queue, this.events, this.owner, this.stageEnv());
     this.workers = new Workers(this.queue, this.runner, () => loadSettings(this.db).pools);
+    this.planner = new Planner({
+      db: this.db, creative: this.creative, settings: () => this.settings(),
+      games: () => this.games.list().flatMap((g) => (g.profile ? [g.profile] : [])),
+      jobs: (game) => this.queue.jobs({ game, limit: 500 }),
+      createJob: (j) => this.createJob(j), modelReady: async () => (await this.llmStatus()).ready,
+    });
+    this.workers.nightNow = () => this.planner.nightNow();
     this.games = new Games(this.p.games, this.db);
   }
 
@@ -158,11 +167,13 @@ export class Core {
   }
 
   /** Approve an idea: it becomes a video job; the script stage has the model write its shot list. Nothing is posted. */
-  approveIdea(id: string, profile: "smoke" | "test" | "final" = "test") {
+  approveIdea(id: string, profile: "smoke" | "test" | "final" = "test", later = this.settings().plan.auto) {
     const idea = this.creative.get(id);
     if (!idea) throw new BeeraError("bad_input", `No idea ${id}.`);
     if (idea.status !== "proposed" && idea.status !== "duplicate") throw new BeeraError("bad_input", `This idea is already ${idea.status}.`);
     this.creative.decide(id, "approved", idea.status === "duplicate" ? [...idea.reasons, "You approved it anyway."] : idea.reasons);
+    // with the daily plan on, an approved idea waits for its day; the plan makes it into a night job
+    if (later) return this.creative.get(id)!;
     const job = this.createJob({ game: idea.game_slug, kind: "video", format: idea.format, title: idea.draft.title_lines.join(" "),
       options: { profile, from_idea: id } });
     return this.creative.decide(id, "approved", null, job.id);
@@ -235,6 +246,79 @@ export class Core {
   }
 
   /** Monday from 09:00: write last week's review once. Checked every hour while the core runs. */
+  // ---------------------------------------------------------------- Phase 8: the daily jobs
+  private dailyFile() {
+    return path.join(this.p.data, "daily.json");
+  }
+  private dailyState(): Record<string, string> {
+    try { return JSON.parse(readFileSync(this.dailyFile(), "utf8")); } catch { return {}; }
+  }
+  private dailyDone(what: string, day: string) {
+    writeFileSync(this.dailyFile(), JSON.stringify({ ...this.dailyState(), [what]: day }, null, 2));
+  }
+
+  /** Once a day: the backup, the clean-up (if on) and, after plan_at, the plan (if on). Checked every hour. */
+  async daily(at = new Date()) {
+    const s = this.settings(), day = localDate(at), st = this.dailyState(), done: string[] = [];
+    if (s.backup.enabled && st.backup !== day) {
+      const b = await this.backupNow(at);
+      this.dailyDone("backup", day);
+      done.push(`backup ${path.basename(b.file)}`);
+    }
+    if (s.cleanup.enabled && st.cleanup !== day) {
+      const r = this.cleanNow(at);
+      this.dailyDone("cleanup", day);
+      done.push(`clean-up: ${r.files} files, ${r.freed} bytes`);
+    }
+    const [h, m] = s.plan.plan_at.split(":").map(Number);
+    if (s.plan.auto && st.plan !== day && at.getHours() * 60 + at.getMinutes() >= h! * 60 + m!) {
+      const rows = await this.planner.plan(at);
+      this.dailyDone("plan", day);
+      audit(this.db, "core", "plan.daily", { day, rows: rows.map((r) => ({ game: r.game, format: r.format, wanted: r.wanted, made: r.made.length })) });
+      done.push(`plan: ${rows.reduce((n, r) => n + r.made.length, 0)} videos queued`);
+    }
+    return done;
+  }
+
+  async backupNow(at = new Date()) {
+    const r = await backupDb(this.db, path.join(this.p.data, "backups"), this.settings().backup.keep, at);
+    audit(this.db, "core", "backup", { file: path.basename(r.file), bytes: r.bytes, removed: r.removed });
+    return r;
+  }
+
+  cleanPreview(at = new Date()) {
+    return scanCleanup(this.queue.jobs({ limit: 5000 }), this.settings().cleanup.after_days, at);
+  }
+
+  cleanNow(at = new Date()) {
+    const r = runCleanup(this.cleanPreview(at));
+    audit(this.db, "core", "cleanup", r);
+    return r;
+  }
+
+  /** What the Plan screen shows. */
+  planStatus(at = new Date()) {
+    const s = this.settings();
+    const day = localDate(at);
+    const games = this.games.list().flatMap((g) => (g.profile ? [g.profile] : []));
+    const preview = this.cleanPreview(at);
+    const jobs = this.queue.jobs({ limit: 500 });
+    return {
+      day, plan: s.plan, cleanup: s.cleanup, backup: s.backup, planned: this.planner.rows(day), done_today: this.dailyState(),
+      night: { open: this.planner.nightNow(at), next: nextOpen(at, s.plan.night.start, s.plan.night.end).toISOString() },
+      waiting_for_night: jobs.filter((j) => j.night && ["queued", "running"].includes(j.status)).map((j) => ({ id: j.id, title: j.title, format: j.format, game: j.game_slug, status: j.status })),
+      backlog: games.flatMap((g) => g.formats_enabled.map((f) => ({ game: g.slug, name: g.name, format: f,
+        approved: this.planner.approvedWaiting(g.slug, f).length,
+        proposed: this.creative.list({ game: g.slug, status: "proposed", limit: 500 }).filter((i) => i.format === f).length }))),
+      disk: {
+        work_bytes: folderBytes(this.p.work),
+        per_game: games.map((g) => ({ game: g.slug, bytes: folderBytes(path.join(this.p.work, g.slug)) })),
+        cleanable: { jobs: preview.length, bytes: preview.reduce((n, c) => n + c.freed, 0), files: preview.reduce((n, c) => n + c.files.length, 0) },
+      },
+      backups: backups(path.join(this.p.data, "backups")).map((b) => ({ day: b.day, bytes: b.bytes, file: b.file })),
+    };
+  }
+
   async weekly(force = false) {
     if (!force && (!this.settings().improve.weekly || !this.improver.due())) return null;
     const r = await this.improver.review();
@@ -265,8 +349,11 @@ export class Core {
     audit(this.db, "core", "start", { pid: process.pid, port: bound, resumed: resumed.map((s) => `${s.job_id}#${s.idx}`) });
     this.workers.start();
     void this.detectTools();
-    const tick = () => void this.weekly().catch((e) => audit(this.db, "core", "weekly.failed", { error: (e as Error).message }));
-    this.weeklyTimer = setInterval(tick, 3600_000);
+    const tick = () => {
+      void this.weekly().catch((e) => audit(this.db, "core", "weekly.failed", { error: (e as Error).message }));
+      void this.daily().catch((e) => audit(this.db, "core", "daily.failed", { error: (e as Error).message }));
+    };
+    this.weeklyTimer = setInterval(tick, 600_000);          // every 10 minutes: the weekly review, the backup, the clean-up and the plan
     this.weeklyTimer.unref();
     setTimeout(tick, 60_000).unref();
     return { port: bound, token, resumed };
