@@ -22,7 +22,7 @@ BUILD_SPEC.md section 12 asks for all games, all three formats, overnight GPU sc
 - **Metadata.** No `#shorts` for long videos. The YouTube description gets **chapters** from the beat labels: "0:00 The hill", "1:14 The plan" and so on. They are made only when there are 3 or more and they are at least 10 s apart, which is YouTube's rule.
 - **Prompts.** `ideation@2` and `script@2` explain the long format to the model: 6 to 10 chapters, with a label on the first beat of each chapter.
 - **New video and Ideas screens** list "Long, 5-10 min (wide)". Start is disabled until the story has enough words.
-- **An example:** `scripts/ideas/the-hilltop-light.json`, an original 48-beat, 1,088-word Minecraft story with 8 chapters. Everything in it is something Minecraft has: torches, cobblestone, creepers, and a zombie that hides from the sun in the shade.
+- **An example:** `scripts/ideas/the-hilltop-light.json`, an original 48-beat, 1,088-word Minecraft story with 7 chapters. Everything in it is something Minecraft has: torches, cobblestone, creepers, and a zombie that hides from the sun in the shade.
 
 ## 2. The daily plan
 
@@ -99,7 +99,7 @@ New routes:
 
 ## 7. Tests
 
-`apps/beera-core/test/scale.test.ts` (10 tests) covers:
+`apps/beera-core/test/scale.test.ts` (11 tests) covers:
 - the long format's rules, chapters and the wide safe zone
 - the night window, including across midnight
 - the GPU claim skipping night jobs
@@ -111,10 +111,19 @@ New routes:
   - a batch of ideas when the model is ready
 - clean-up (what stays, what goes, hard links, empty folders)
 - backup (the newest kept, other files untouched, the copy opens)
+- frames on disk reused only when they would show the same pictures
 
-104 tests in all.
+105 tests in all.
 
-## 8. Not done yet
+## 8. Found in the real run
+
+The long example (`scripts/ideas/the-hilltop-light.json`, smoke quality) brought out two problems that shorts never hit:
+
+- **A camera that never moves.** The "low" camera angle was the only one with a fixed position. In a 6-7 s night shot the character finishes its move and the picture stands still for 0.6-0.8 s, which fails "No frozen picture" (limit 0.5 s). Now it drifts slowly and steadily to the end of the shot (`blender/templates/mc_world_logic.py`).
+- **A camera inside a character.** The stills from that run showed the camera, following Gary, ending 0.9 m from Steve: a dark blur filled half the frame. In long shots one character stops while the other walks on, so this happens more there. Now every camera below 2.6 m keeps 2.2 m from any character it is not filming. It is pushed out smoothly, so there is no jump, and the template test checks it for six camera angles.
+- **Old frames reused after the scene changed.** The render stage skips frames already on disk, so a stopped render can carry on. After the scene was built again, it kept the frames of the old scene. Now it writes `frames/made-from.txt`, a fingerprint of the timeline, the frame size and Blender's scripts, and starts fresh when that changes. This was there before Phase 8.
+
+## 9. Not done yet
 
 - **All games.** Minecraft is the only game with a profile. The plan covers every game in `games/` as soon as its profile is valid.
 - **Batch ideation** needs the language model (Ollama on the gaming PC). Until then the plan says "the language model is not ready" and only uses approved ideas.

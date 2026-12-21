@@ -164,7 +164,34 @@ class Story:
             a = self.actor("steve", t)
         return a["loc"]
 
+    CLEAR = 2.2      # metres the camera keeps from any character it is not filming
+
     def camera(self, t):
+        """(camera position, look-at point, lens). The camera never stands in another character: in a long
+        shot the one it films may stop while the other walks on, right up to the camera."""
+        pos, look, lens = self._camera_at(t)
+        s = _shot_at(self.shots, t)
+        filmed = s["subject"] if s["subject"] != "none" and self.actor(s["subject"], t)["show"] else "steve"
+        if s["subject"] == "none":
+            filmed = None
+        x, y, z = pos
+        if z < 2.6:                                                # a high camera is above everyone
+            for who in ("steve", "zombie", "creeper"):
+                if who == filmed:
+                    continue
+                a = self.actor(who, t)
+                if not a["show"]:
+                    continue
+                dx, dy = x - a["loc"][0], y - a["loc"][1]
+                d = math.hypot(dx, dy)
+                if d < self.CLEAR:
+                    if d < 1e-6:
+                        dx, dy, d = 1.0, 0.0, 1.0
+                    k = (self.CLEAR - d) / d                       # pushed out to the edge, smoothly: no jump
+                    x, y = x + dx * k, y + dy * k
+        return (x, y, z), look, lens
+
+    def _camera_at(self, t):
         s = _shot_at(self.shots, t)
         length = max(0.5, s["end"] - s["start"])
         u = clamp((t - s["start"]) / length)
@@ -190,7 +217,8 @@ class Story:
         if cam == "track":
             return (px + 5.2 * side, py + 1.2 + 1.5 * e, 1.7), (px, py + 1.0, 1.2), 32
         if cam == "low":
-            return (px + 1.8 * side, py + 3.8, 0.35), (px, py, 1.75), 26
+            # a slow, steady drift (linear, not eased): a long shot (Phase 8) must not stand still at its end
+            return (px + (1.8 + 0.5 * u) * side, py + 3.8 + 0.4 * u, 0.35 + 0.2 * u), (px, py, 1.75), 26
         if cam == "close":
             return (px + 0.7 * side, py + 2.3 - 0.3 * e, 1.65), (px, py, 1.55), 38
         if cam == "over_shoulder":

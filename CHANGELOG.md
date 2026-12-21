@@ -21,7 +21,8 @@ What works (details in docs/PHASE8.md):
 - **Daily database backup** (on): `data/backups/beera-YYYY-MM-DD.db`, the newest 14 kept.
 - **Plan screen.** Plan, night window, today per game and format, ideas ready, waiting night jobs, disk, clean-up and backups.
 - **Database migration 6** (`jobs.night`, `plan_days`).
-- **104 tests.**
+- **Fixed, found by the real long run:** the "low" camera angle stood still in long shots; it now drifts. The camera could end up inside a character it wasn't filming; it now keeps 2.2 m clear. And the render reused frames of an older scene after the scene was built again; it now checks what the frames were made from.
+- **105 tests.**
 
 Not done yet:
 - Batch ideation and idea-to-shot-list wait for Ollama on the gaming PC.

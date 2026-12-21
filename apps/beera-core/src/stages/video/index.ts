@@ -5,6 +5,7 @@ import { metadataFromModel, shotListFromIdea } from "../../creative.ts";
 import { GATE, closestTitle, hamming, phash } from "../../uniqueness.ts";
 import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, rmSync, statSync, writeFileSync, appendFileSync, fstatSync } from "node:fs";
 import os from "node:os";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { Idea, FORMAT_TIMING, BEAT_LIMIT, VideoMetadata, maxWords, minWords, wordCount, slugify, type Fault, type FormatName, type Warning } from "@beera/shared";
 import { readFileSync } from "node:fs";
@@ -140,6 +141,20 @@ export const scene: StageFn = async (ctx) => {
 };
 
 // ---------------------------------------------------------------- 5. render
+/**
+ * What the frames on disk were made from: the timeline, the frame size and Blender's scripts. When any of it changes
+ * (the scene was built again, a template changed), the old frames are not reused: a render picks up where it stopped
+ * only when it would draw the same pictures.
+ */
+export function framesRecipe(repo: string, timelineFile: string, render: unknown) {
+  const h = createHash("sha256");
+  h.update(readFileSync(timelineFile)).update(JSON.stringify(render));
+  const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith(".py") && !e.name.startsWith("test_") ? [path.join(d, e.name)] : []);
+  for (const f of walk(path.join(repo, "blender")).sort()) h.update(path.relative(repo, f)).update(readFileSync(f));
+  return h.digest("hex").slice(0, 16);
+}
+
 /** A JPEG cut off by a crash has no end marker; such frames are removed and rendered again. */
 export function brokenFrames(dir: string) {
   if (!existsSync(dir)) return [];
@@ -168,6 +183,15 @@ export const render: StageFn = async (ctx) => {
   const fps = prof.render.fps;
   const frames = Math.round(tl.durationSeconds * fps);
   const framesDir = path.join(ctx.dir, "frames");
+  const recipe = framesRecipe(ctx.env.repo, file, shapeOf(ctx).render);
+  const stamp = path.join(framesDir, "made-from.txt");
+  if (existsSync(framesDir) && (existsSync(stamp) ? readFileSync(stamp, "utf8").trim() : "") !== recipe) {
+    const old = readdirSync(framesDir).filter((n) => /^f_\d+\.jpg$/.test(n));
+    for (const n of old) rmSync(path.join(framesDir, n), { force: true });
+    if (old.length) ctx.log(`the scene changed since the ${old.length} frame(s) on disk were made; they are rendered again`);
+  }
+  mkdirSync(framesDir, { recursive: true });
+  writeFileSync(stamp, recipe);
   const broken = brokenFrames(framesDir);
   for (const f of broken) rmSync(f, { force: true });
   if (broken.length) ctx.log(`removed ${broken.length} unfinished frame(s) left by a stop; they are rendered again`);

@@ -247,3 +247,32 @@ describe("the database backup", () => {
     }
   });
 });
+
+describe("frames on disk", () => {
+  it("are reused only when they would show the same pictures", async () => {
+    const { framesRecipe } = await import("../src/stages/video/index.ts");
+    const home = tempHome();
+    try {
+      const repo = path.join(home.dir, "repo");
+      mkdirSync(path.join(repo, "blender", "templates"), { recursive: true });
+      const tpl = path.join(repo, "blender", "templates", "mc_world_logic.py");
+      writeFileSync(tpl, "low = 1\n");
+      writeFileSync(path.join(repo, "blender", "templates", "test_mc_world_logic.py"), "a = 1\n");
+      const tl = path.join(home.dir, "timeline.json");
+      writeFileSync(tl, '{"shots":[]}');
+      const r = { res: [1920, 1080] };
+      const a = framesRecipe(repo, tl, r);
+      expect(framesRecipe(repo, tl, r)).toBe(a);
+      writeFileSync(path.join(repo, "blender", "templates", "test_mc_world_logic.py"), "a = 2\n");   // tests don't draw
+      expect(framesRecipe(repo, tl, r)).toBe(a);
+      writeFileSync(tpl, "low = 2\n");                                                              // a changed camera does
+      expect(framesRecipe(repo, tl, r)).not.toBe(a);
+      writeFileSync(tpl, "low = 1\n");
+      expect(framesRecipe(repo, tl, { res: [1080, 1920] })).not.toBe(a);
+      writeFileSync(tl, '{"shots":[1]}');
+      expect(framesRecipe(repo, tl, r)).not.toBe(a);
+    } finally {
+      home.cleanup();
+    }
+  });
+});
