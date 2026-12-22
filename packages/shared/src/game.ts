@@ -65,7 +65,9 @@ export const GameProfile = z.object({
     tone: z.string().default(""),
     never_show: list,
     sample_clips: list,
-  }).default({ core_loop: "", mechanics: [], characters: [], vehicles: [], levels_items: [], usps: [], tone: "", never_show: [], sample_clips: [] }),
+    places: list,           // where a video can be set (what the templates can draw)
+    story_engines: list,    // kinds of story that keep ideas from all being the same
+  }).default({ core_loop: "", mechanics: [], characters: [], vehicles: [], levels_items: [], usps: [], tone: "", never_show: [], sample_clips: [], places: [], story_engines: [] }),
   asset_packs: z.object({
     templates: list, characters: list, environments: list, props: list,
   }).default({ templates: [], characters: [], environments: [], props: [] }),

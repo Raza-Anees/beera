@@ -14,7 +14,7 @@ const PILL: Record<string, string> = {
 };
 const WORD: Record<string, string> = { proposed: "New", duplicate: "Too similar", approved: "Approved", rejected: "Turned down", used: "Made" };
 // the gate's meaning limit (apps/beera-core/src/uniqueness.ts GATE.similarity)
-const LIMIT = 0.85;
+const LIMIT = 0.8;     // the uniqueness gate's limit (apps/beera-core/src/uniqueness.ts GATE.similarity)
 // a night, sunset, forest or dawn sky behind the opening words, picked from the title so each idea keeps its own
 const SKIES = [
   "linear-gradient(180deg,#3b2a1a 0%,#1b120c 55%,#0b0610 100%)", "linear-gradient(180deg,#7a1d10 0%,#2c0d0a 55%,#0b0610 100%)",

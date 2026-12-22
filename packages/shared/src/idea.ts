@@ -30,6 +30,16 @@ export const VOICES = [
 export const LOOKS = ["none", "vivid", "warm", "cool", "night"] as const;
 export const SFX = ["place", "thud", "step", "hop", "leaf", "plop", "bubble", "grow", "glass", "flame", "tick", "tock",
   "count", "blink", "whoosh", "rain", "sizzle", "riser", "splash", "groan", "sting", "safe", "sunrise", "chime"] as const;
+// mc_play story moments (blender/templates/mc_play_logic.py): played as the game plays them
+export const MOMENTS = ["fight", "hurt", "eat", "hide"] as const;
+export const MOMENT_LABEL: Record<(typeof MOMENTS)[number], string> = {
+  fight: "Fight a zombie with an iron sword (3 hits, it falls and goes up in smoke)",
+  hurt: "A zombie hits the player (3 health, red flash, knocked back)",
+  eat: "Eat bread (the food bar fills; only when hungry)",
+  hide: "Run into the house and shut the door",
+};
+// a house that stands from the start (built: true) has every part but the tree
+export const BUILT_PARTS = ["table", "foundation", "walls", "windows", "roof", "torches", "door"] as const;
 export const TEMPLATES = ["mc_world", "mc_play"] as const;
 // mc_play: what the player does, in the order the game allows (blender/templates/mc_play_logic.py)
 export const SITES = ["house", "mine"] as const;
@@ -62,6 +72,7 @@ export const Shot = z.object({
   weather: z.enum(WEATHER).default("clear"),
   at: z.string().trim().max(30).optional(),   // a second shot in a beat starts on this word
   part: z.enum(PARTS).optional(),             // mc_play: what the player does in this shot
+  moment: z.enum(MOMENTS).optional(),         // mc_play: a story moment instead of a part
 });
 export type Shot = z.infer<typeof Shot>;
 
@@ -78,6 +89,7 @@ export type Beat = z.infer<typeof Beat>;
 export const Idea = z.object({
   template: z.enum(TEMPLATES).default("mc_world"),
   site: z.enum(SITES).default("house"),       // mc_play only: where the playing happens
+  built: z.boolean().default(false),          // mc_play house: it stands from the first frame (a story, not a build)
   title: z.array(line(18)).min(1).max(3),
   subtitle: z.string().trim().max(44).default(""),
   voice: z.string().trim().min(2).default("auto"),     // "auto" or a VOICES id
@@ -100,7 +112,24 @@ export const Idea = z.object({
     if (idea.template === "mc_world") {
       if (s.camera === "first_person") ctx.addIssue({ code: "custom", path: [...at, "camera"], message: "first person needs the mc_play template" });
       if (s.part) ctx.addIssue({ code: "custom", path: [...at, "part"], message: "parts need the mc_play template" });
+      if (s.moment) ctx.addIssue({ code: "custom", path: [...at, "moment"], message: "moments need the mc_play template" });
       return;
+    }
+    if (s.part && s.moment) ctx.addIssue({ code: "custom", path: [...at, "moment"], message: "a shot does one thing: a part or a moment" });
+    if (idea.built && s.part && (BUILT_PARTS as readonly string[]).includes(s.part)) {
+      ctx.addIssue({ code: "custom", path: [...at, "part"], message: `the house is already built: no "${s.part}" (only "tree" is left)` });
+    }
+    if (s.moment && idea.site === "mine" && s.moment !== "eat") {
+      ctx.addIssue({ code: "custom", path: [...at, "moment"], message: `"${s.moment}" needs the house; in the mine only "eat"` });
+    }
+    if ((s.moment === "fight" || s.moment === "hurt") && s.subject !== "zombie") {
+      ctx.addIssue({ code: "custom", path: [...at, "subject"], message: `"${s.moment}" needs subject "zombie"` });
+    }
+    if (s.moment === "hide" && !idea.built && !idea.beats.slice(0, i + 1).some((bb, ii) => bb.shots.some((ss, kk) => ss.part === "door" && (ii < i || kk < k)))) {
+      ctx.addIssue({ code: "custom", path: [...at, "moment"], message: 'hide needs the door: set "built": true or build the door first' });
+    }
+    if ((s.moment === "fight" || s.moment === "hurt") && idea.beats.slice(0, i + 1).some((bb, ii) => bb.shots.some((ss, kk) => ss.moment === "hide" && (ii < i || kk < k)))) {
+      ctx.addIssue({ code: "custom", path: [...at, "moment"], message: "after hiding the player is inside, where zombies can't get in" });
     }
     if (s.weather === "rain") ctx.addIssue({ code: "custom", path: [...at, "weather"], message: "gameplay videos have no rain yet" });
     if (s.part) {
@@ -203,4 +232,35 @@ export const EXAMPLE_IDEA: IdeaInput = {
   description: "Steve has one torch, a long walk home, and a zombie called Gary behind him.",
   tags: ["minecraft", "minecraft animation", "short story"],
   seed: 7,
+};
+
+/** A short story told by playing (mc_play): the house stands, a zombie comes, the player fights, eats and hides. */
+export const EXAMPLE_PLAYED: IdeaInput = {
+  template: "mc_play",
+  site: "house",
+  built: true,
+  title: ["IT HIT ME", "FIRST"],
+  subtitle: "night one, played",
+  mood: "tense",
+  look: "warm",
+  beats: [
+    { text: "The sun is going down and my house is finally done.", label: "SUNSET",
+      shots: [{ camera: "first_person", time: "sunset" }] },
+    { text: "Something walks out of the trees. A zombie, coming right at me.",
+      shots: [{ camera: "first_person", subject: "zombie", time: "sunset", moment: "hurt" }], sfx: [{ type: "groan", word: "zombie" }] },
+    { text: "Okay. Iron sword out. I swing three times and it goes down.", label: "FIGHT",
+      shots: [{ camera: "first_person", subject: "zombie", time: "sunset", moment: "fight" }] },
+    { text: "I'm starving, so I eat my bread before it gets dark.",
+      shots: [{ camera: "first_person", time: "sunset", moment: "eat" }] },
+    { text: "Night. I run for the door, get inside and shut it.", label: "HIDE",
+      shots: [{ camera: "first_person", time: "night", moment: "hide" }] },
+    { text: "Zombies can't open doors. Tonight they only get to look in.",
+      shots: [{ camera: "first_person", subject: "zombie", time: "night" }] },
+  ],
+  end_card: ["SHUT THE", "DOOR"],
+  thumb: ["IT HIT", "ME FIRST"],
+  thumb_beat: 2,
+  description: "Night one: a zombie gets the first hit, then the iron sword comes out.",
+  tags: ["minecraft", "minecraft survival", "first night"],
+  seed: 11,
 };

@@ -36,6 +36,8 @@ OTHER = [
     "gui/sprites/hud/food_empty.png", "gui/sprites/hud/experience_bar_background.png",
     "item/wooden_pickaxe.png", "item/stone_pickaxe.png", "item/diamond_pickaxe.png", "item/wooden_axe.png",
     "item/diamond.png", "item/stick.png", "item/oak_door.png", "item/coal.png", "item/raw_iron.png",
+    # story moments: a sword to fight with, bread to eat, half hearts and half food after a hit or a meal
+    "item/iron_sword.png", "item/bread.png", "gui/sprites/hud/heart/half.png", "gui/sprites/hud/food_half.png",
 ]
 
 

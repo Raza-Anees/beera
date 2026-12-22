@@ -11,6 +11,7 @@ export type TimedShot = {
   start: number; end: number; beat: number;
   camera: string; subject: string; action: string; time: string; lapse: boolean; weather: string;
   part: string | null;
+  moment: string | null;
 };
 
 export const norm = (w: string) => w.toLowerCase().replace(/’/g, "'").replace(/[^a-z0-9']/g, "");
@@ -58,7 +59,7 @@ export function buildTimeline(idea: Idea, format: keyof typeof FORMAT_TIMING, vo
   const shots: TimedShot[] = kept.map((c, k) => ({
     start: r3(c.t), end: r3(k + 1 < kept.length ? kept[k + 1]!.t : duration), beat: c.beat,
     camera: c.shot.camera, subject: c.shot.subject, action: c.shot.action, time: c.shot.time,
-    lapse: c.shot.lapse, weather: c.shot.weather, part: c.shot.part ?? null,
+    lapse: c.shot.lapse, weather: c.shot.weather, part: c.shot.part ?? null, moment: c.shot.moment ?? null,
   }));
   shots[0]!.start = 0;
 
@@ -79,7 +80,7 @@ export function buildTimeline(idea: Idea, format: keyof typeof FORMAT_TIMING, vo
   const heroT = r3(S(hb).start + 0.6 * (S(hb).end - S(hb).start));
 
   return {
-    template: idea.template, site: idea.site, seed: idea.seed,
+    template: idea.template, site: idea.site, built: idea.built, seed: idea.seed,
     title: idea.title, subtitle: idea.subtitle, endCard: idea.end_card, thumb: idea.thumb,
     mood: idea.mood, look: idea.look,
     fps, durationSeconds: r3(duration), frames, leadInSeconds: ft.lead,

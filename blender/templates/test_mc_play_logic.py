@@ -11,7 +11,7 @@ from mc_play_logic import EYE, NEIGHBOURS, REACH, Story, centre  # noqa: E402
 
 def shot(start, end, **kw):
     s = dict(start=start, end=end, camera="first_person", subject="steve", action="idle", time="day", lapse=False,
-             weather="clear", part=None)
+             weather="clear", part=None, moment=None)
     s.update(kw)
     return s
 
@@ -25,6 +25,15 @@ HOUSE = dict(durationSeconds=30.0, seed=7, site="house", hero={"t": 29.0}, shots
 MINE = dict(durationSeconds=30.0, seed=7, site="mine", hero={"t": 28.0}, shots=[
     shot(0, 3, part="entrance"), shot(3, 9.5, part="stairs"), shot(9.5, 11.5, part="coal"), shot(11.5, 16.0, part="torch"),
     shot(16.0, 17.8, part="iron"), shot(17.8, 22.0, part="deep"), shot(22.0, 24.3, part="lava"), shot(24.3, 30, part="diamonds")])
+
+
+# a story told by playing: the house stands, a zombie hits the player, the player kills it, eats, runs inside
+# and shuts the door; a new zombie looks in at the window at night
+STORY = dict(durationSeconds=30.0, seed=7, site="house", built=True, hero={"t": 24.0}, shots=[
+    shot(0, 3, time="sunset"), shot(3, 8, subject="zombie", moment="hurt", time="sunset"),
+    shot(8, 13, subject="zombie", moment="fight", time="sunset"), shot(13, 16, moment="eat", time="sunset"),
+    shot(16, 21, moment="hide", time="night"), shot(21, 26, subject="zombie", time="night"),
+    shot(26, 30, camera="orbit", time="night")])
 
 
 def check(tl):
@@ -54,6 +63,8 @@ def check(tl):
     assert st.ops, "nothing happened"
 
     for op in st.ops:
+        if op.get("built"):                                                  # there from the start, not placed
+            continue
         t = op["t0"]
         pl = st.player(t)
         eye = (pl["pos"][0], pl["pos"][1], pl["pos"][2] + EYE)
@@ -85,7 +96,8 @@ def check(tl):
                 for dz in (0.05, 1.0, 1.75):
                     c = (math.floor(x + ox), math.floor(y + oy), math.floor(z + dz))
                     b = there.get(c) or static.get(c)
-                    assert b is None or b in ("torch", "wall_torch", "oak_leaves"), (t, pl["pos"], c, b)
+                    open_door = b == "oak_door" and st.door_open(t) > 0.9
+                    assert b is None or open_door or b in ("torch", "wall_torch", "oak_leaves"), (t, pl["pos"], c, b)
         pos, look, lens = st.camera(t)
         assert all(math.isfinite(v) for v in pos + look) and 18 <= lens <= 40
         bar, slot = st.hotbar(t)
@@ -95,7 +107,7 @@ def check(tl):
     ev = st.events()
     assert ev == sorted(ev, key=lambda e: e["t"])
     kinds = {e["type"] for e in ev}
-    assert {"dig", "break", "plop"} <= kinds or "place" in kinds
+    assert {"dig", "break", "plop"} <= kinds or "place" in kinds or {"hit", "eat", "door"} <= kinds, kinds
     return st
 
 
@@ -145,4 +157,24 @@ h = house.hero("wide", 0)
 assert h["face"] and house.mob("zombie", h["t"]) is not None                 # the house thumbnail shows the zombie's face
 inside = house.hero("wide", 1)
 assert house.site.inside(inside["pos"]) and not inside["player"]          # and a view from inside, through the window
+story = check(STORY)
+hurt_at = story.hits[0]
+assert 3 < hurt_at < 8 and story.hurt_flash(hurt_at + 0.05) > 0.5 and story.hearts(hurt_at + 0.1) == 17
+die = next(e["t"] for e in story.mob_fx["zombie"] if e["kind"] == "die")
+assert 8 < die < 13 and story.mob("zombie", die + 0.2)["fall"] > 0.2      # it falls over
+assert story.poofs(die + 0.7) and story.mob("zombie", die + 1.0) is None  # goes up in smoke, then is gone
+assert story.mob("zombie", 24.0) is not None                              # a new one comes at night
+assert sum(1 for k in story.swings if 8 < k < 13) == 3                    # three sword hits
+assert "iron_sword" in story.hotbar(12.0)[0] and "bread" in story.hotbar(15.0)[0]
+assert story.food(13.0) == 12 and story.food(16.0) == 17                  # bread: 5 food points
+assert story.door_open(story.door_keys[0][0] + 0.3) == 1.0 and story.door_open(29.0) == 0.0
+assert story.site.inside(story.player(25.0)["pos"])                       # inside, the door shut behind
+assert not any(o["t0"] >= 0 for o in story.ops if o["kind"] == "place")   # the house was there; nothing was built
+assert Story(STORY).hero_before("wide", Story(STORY).hero("wide", 0)) is None
+# what a story can't do is caught
+bad = Story(dict(STORY, shots=[shot(0, 5, subject="zombie", moment="fight", time="day"), shot(5, 8, moment="eat"),
+                            shot(8, 11, moment="eat"), shot(11, 14, moment="eat")]))   # 12, 17, 20: the third is refused
+assert any("sunset or night" in p for p in bad.problems) and any("food bar is full" in p for p in bad.problems), bad.problems
+assert any("door" in p for p in Story(dict(STORY, built=False, shots=[shot(0, 6, moment="hide")])).problems)
+assert any("already built" in p for p in Story(dict(STORY, shots=[shot(0, 6, part="walls")])).problems)
 print("all mc_play logic checks passed")

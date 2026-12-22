@@ -152,6 +152,17 @@ def effect(e, mood):
         return mix(thud(110 + 50 * p, 0.07, 0.8, seed), 0.5 * noise(0.07, 1800, 1.0, seed) * np.exp(-np.arange(int(0.07 * SR)) / (0.02 * SR))), 0.32
     if kind == "break":                    # the block gives way
         return mix(thud(90, 0.16, 0.9, seed), 0.6 * noise(0.16, 1400, 1.4, seed) * np.exp(-np.arange(int(0.16 * SR)) / (0.05 * SR))), 0.55
+    if kind == "hit":                      # a sword strikes a mob (mc_play fight)
+        return mix(thud(140 + 60 * p, 0.09, 0.9, seed), 0.7 * noise(0.09, 2600, 1.2, seed) * np.exp(-np.arange(int(0.09 * SR)) / (0.025 * SR))), 0.6
+    if kind == "hurt":                     # the player is hit: a dull thump and a short grunt
+        return mix(thud(80, 0.2, 0.9, seed), 0.6 * tone(220, 150, 0.16, 12, harmonics=(1.0, 0.5, 0.3))), 0.6
+    if kind == "eat":                      # one bite of the eating sound: a short crunch
+        return 0.8 * noise(0.07, 1500 + 900 * p, 1.4, seed) * np.exp(-np.arange(int(0.07 * SR)) / (0.02 * SR)), 0.34
+    if kind == "door":                     # a wooden door swings: a creak, then the knock of the frame
+        return mix(tone(260 + 120 * p, 200 + 90 * p, 0.22, 7, vibrato=0.06, harmonics=(1.0, 0.6, 0.4)) * 0.6, thud(95, 0.12, 0.7, seed)), 0.45
+    if kind == "poof":                     # a mob goes up in smoke
+        w = noise(0.35, 1100, 1.0, seed)
+        return w * np.exp(-np.arange(len(w)) / (0.09 * SR)), 0.4
     if kind == "step" or kind == "hop":
         return thud(120 + 60 * p, 0.1, 0.25, seed), 0.4
     if kind == "leaf":

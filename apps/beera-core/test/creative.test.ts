@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { EXAMPLE_IDEA, GameProfile, Idea, type IdeaDraft, type Job, type NewJob, type Stage } from "@beera/shared";
+import { EXAMPLE_IDEA, EXAMPLE_PLAYED, GameProfile, Idea, type IdeaDraft, type Job, type NewJob, type Stage } from "@beera/shared";
 import type { LlmAnswer, LlmProvider, LlmRequest } from "../src/llm.ts";
 import { providerFor } from "../src/llm.ts";
 import { askJson, ideation, metadataFromModel, shotListFromIdea, shotListProblems, uniqueness } from "../src/creative.ts";
@@ -155,7 +155,7 @@ describe("an ideas job", () => {
       ];
       const llm = new FakeLlm([JSON.stringify({ ideas })]);
       const out = await ideation(ctxFor(job, "ideation", llm));
-      expect(out).toMatchObject({ count: 3, prompt: "ideation@3", model: "fake-7b" });
+      expect(out).toMatchObject({ count: 3, prompt: "ideation@4", model: "fake-7b" });
       const sent = llm.asked[0]!.messages.map((m) => m.content).join("\n");
       expect(sent).toMatch(/zombies burn in daylight/);         // the game bible goes to the writer
       expect(sent).not.toMatch(/\{\{\w+\}\}/);                    // every variable is filled
@@ -181,13 +181,15 @@ describe("an ideas job", () => {
       core.queue.cancel(video.id);
 
       // the script stage: the model writes the shot list; a zombie in daylight is sent back and fixed
-      const bad = structuredClone(EXAMPLE_IDEA) as any;
-      bad.beats[2].shots[1].time = "day";
-      const good = Idea.parse(EXAMPLE_IDEA);
+      // a short story is played (mc_play): the writer is told the moments, and sent back for a zombie in daylight
+      const bad = structuredClone(EXAMPLE_PLAYED) as any;
+      bad.beats[1].shots[0].time = "day";
+      const good = Idea.parse(EXAMPLE_PLAYED);
       const writer = new FakeLlm([JSON.stringify(bad), JSON.stringify(good)]);
       const shot = await shotListFromIdea(ctxFor(video, "script", writer));
       expect(Idea.parse(shot).beats.length).toBe(6);
       expect(writer.asked[1]!.messages.at(-1)!.content).toMatch(/zombies burn in daylight/);
+      expect(writer.asked[0]!.messages[0]!.content).toMatch(/told by playing.*\n.*"fight"/);
       expect(core.creative.get(gary.id)!.status).toBe("used");
       // a retry keeps the shot list it already has
       expect(await shotListFromIdea(ctxFor(video, "script", new FakeLlm([])))).toEqual(shot);

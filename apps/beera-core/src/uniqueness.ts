@@ -1,12 +1,27 @@
 // Phase 4: the uniqueness gate (BUILD_SPEC.md section 7, stage 2). An idea is turned away when
 //   - its meaning is too close to any earlier idea, script or title of the same game (embeddings), or
 //   - its recipe changes fewer than 3 things against any of the channel's last 20 videos, or
-//   - it uses the same hook type as either of the last 2 videos.
+//   - it uses the same hook type as either of the last 2 videos, or
+//   - its title leans on a word already used in 3 of the last 15 titles (one motif, again and again).
 // Thumbnails get a perceptual-hash check against earlier thumbnails.
 import { RECIPE_KEYS, type IdeaDraft, type Recipe } from "@beera/shared";
 import { cosine } from "./llm.ts";
 
-export const GATE = { similarity: 0.85, min_recipe_changes: 3, recipe_window: 20, hook_window: 2, thumb_distance: 10, title_similarity: 0.8 };
+// similarity was 0.85 until 2026-12-22: ideas that close still read as the same video
+export const GATE = { similarity: 0.8, min_recipe_changes: 3, recipe_window: 20, hook_window: 2, thumb_distance: 10, title_similarity: 0.8,
+  motif_window: 15, motif_repeats: 3 };
+
+// words every title may use: they say nothing about what the video is
+const COMMON = new Set(["the", "and", "with", "from", "that", "this", "what", "when", "your", "into", "just", "only", "every", "never",
+  "first", "last", "night", "day", "minecraft", "steve", "inside", "outside", "before", "after", "over", "under", "have", "will",
+  "dont", "cant", "wont", "isnt", "here", "there", "they", "them", "were", "been", "about", "again"]);
+
+/** Title words already used in at least `repeats` of the newest `window` titles (a motif worn out). */
+export function wornMotifs(title: string, past: Past[], window = GATE.motif_window, repeats = GATE.motif_repeats) {
+  const words = (t: string) => new Set(norm(t).split(" ").map((w) => w.replace(/(ch|sh|x|ss)es$/, "$1").replace(/([^s])s$/, "$1")).filter((w) => w.length >= 4 && !COMMON.has(w)));
+  const newest = [...past].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, window).map((p) => words(p.title));
+  return [...words(title)].filter((w) => newest.filter((ws) => ws.has(w)).length >= repeats);
+}
 
 export type Past = { id: string; title: string; text: string; recipe: Recipe | null; created_at: string; vec?: number[] };
 
@@ -46,6 +61,8 @@ export function gateReasons(draft: IdeaDraft, vec: number[] | null, past: Past[]
   const lastHooks = newest.slice(0, opts.hook_window);
   const same = lastHooks.find((p) => p.recipe!.hook_type === draft.recipe.hook_type);
   if (same) reasons.push(`Same hook type (${draft.recipe.hook_type}) as "${same.title}", one of the last ${opts.hook_window} videos.`);
+  const worn = wornMotifs(draft.title_lines.join(" "), past, opts.motif_window, opts.motif_repeats);
+  if (worn.length) reasons.push(`Its title leans on "${worn.join('", "')}", already in ${opts.motif_repeats} or more of the last ${opts.motif_window} titles; find a new subject.`);
   if (draft.hook.hook_type !== draft.recipe.hook_type) reasons.push(`The hook says ${draft.hook.hook_type} but the recipe says ${draft.recipe.hook_type}.`);
   return { reasons, similarity: vec ? Number(top.score.toFixed(4)) : null, closest: top.title || null };
 }

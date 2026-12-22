@@ -1,6 +1,6 @@
 ---
 id: ideation
-version: 3
+version: 4
 purpose: Stage 1. Ten new video ideas for one game, each different from what the channel already made.
 variables: game_name, genre, bible, playbook, format, count, beats_rule, kinds, recent, used_titles, rejected, notes, learnings, trends
 ---
@@ -48,5 +48,5 @@ For each idea give:
 - hook: what is seen and the words on screen in the first 2 seconds, and its hook_type
 - premise: one or two sentences
 - {{beats_rule}}
-- recipe: the creative choices (kind, site for gameplay, structure, pacing, music_mood, grade_preset, opening_shot, camera_language, narration_style, cta_type, thumbnail_style, title_pattern)
+- recipe: the creative choices (kind, site for gameplay and for short stories, structure, pacing, music_mood, grade_preset, opening_shot, camera_language, narration_style, cta_type, thumbnail_style, title_pattern)
 - why_better: why this should beat the last batch, using the numbers above when there are any

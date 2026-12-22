@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import {
-  ACTIONS, CAMERAS, KINDS, SITE_PARTS, SITES, WORLD_CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
+  ACTIONS, BUILT_PARTS, CAMERAS, KINDS, MOMENTS, MOMENT_LABEL, SITE_PARTS, SITES, WORLD_CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
   BEAT_LIMIT, maxWords, minWords, wordCount, type FormatName, type GameProfile, type IdeaRecord,
 } from "@beera/shared";
 import type { Db } from "./db.ts";
@@ -230,7 +230,12 @@ export function kindsText(format: string) {
   const which = long
     ? "This batch is for a long video: write story ideas only (a gameplay site is over in about a minute)."
     : "Mix the two kinds. When the learnings suggest a kind or a site, follow that for most ideas; otherwise make about a third gameplay.";
-  return `- story (recipe.kind "story"): an animated story the narrator tells; Steve, zombies and creepers act it out in a Minecraft world, filmed by a camera.
+  const story = long
+    ? `- story (recipe.kind "story"): an animated story the narrator tells; Steve, zombies and creepers act it out in a Minecraft world, filmed by a camera.`
+    : `- story (recipe.kind "story", recipe.site "house" or "mine"): a story told by PLAYING, mostly in first person, like a real survival day. Something happens to the player and the game shows it with real mechanics. Story moments (use 1 to 3, whichever fit the story):
+${MOMENTS.map((m) => `  - ${m}: ${MOMENT_LABEL[m]}`).join("\n")}
+  The house may already stand at the start (the story starts after the build) or be built during the story; the mine is dug as it goes. Fight, hurt and hide need the house; zombies only at sunset or night. Give the story a real engine: a rescue, a race against the night, a mystery (something at the window), a first night, a challenge, a mistake that goes wrong and is fixed, or comedy (a plan that fails).`;
+  return `${story}
 - gameplay (recipe.kind "gameplay", recipe.site required): the game being played, mostly in first person (the hand, the crosshair, the hotbar), by survival rules: real reach, real break times, the right tool for each ore. Only these sites exist, and a gameplay idea shows every part of its site, once each, in this order:
   - house: ${SITE_PARTS.house.join(" → ")}. A zombie may look in through the window at night.
   - mine: ${SITE_PARTS.mine.join(" → ")}. No mobs in the mine.
@@ -238,10 +243,25 @@ export function kindsText(format: string) {
 ${which}`;
 }
 
+/** Whether a story of this format is played (mc_play) rather than acted out by puppets (mc_world). */
+export function playedStory(format: string) {
+  return !FORMAT_TIMING[format as keyof typeof FORMAT_TIMING]?.landscape;
+}
+
 /** The shot-list writer's rules for this idea's kind. */
-export function kindRules(kind: (typeof KINDS)[number], site?: (typeof SITES)[number]) {
-  if (kind === "story") return `This is a story video: "template": "mc_world". Never use the first_person camera and never give a shot a "part".`;
+export function kindRules(kind: (typeof KINDS)[number], site?: (typeof SITES)[number], format = "short_60") {
   const s = site ?? "house";
+  if (kind === "story" && !playedStory(format)) return `This is a story video: "template": "mc_world". Never use the first_person camera and never give a shot a "part" or a "moment".`;
+  if (kind === "story") return [
+    `This is a story told by playing: "template": "mc_play", "site": "${s}". The player lives it in first person, by survival rules.`,
+    `Story moments: give a shot a "moment" and the game plays it: ${MOMENTS.map((m) => `"${m}" (${MOMENT_LABEL[m]})`).join("; ")}.`,
+    s === "house"
+      ? `Either the house already stands ("built": true; then only the "tree" part is left to do) or the player builds some of it: parts in this order, any you need, each once: ${SITE_PARTS.house.join(", ")}. "fight" and "hurt" need "subject": "zombie" at sunset or night, with the player outside; "hide" needs the door (built, or the "door" part before it); after "hide" the player is inside and no zombie can reach him (one may still look in at the window).`
+      : `In the mine the player digs as the story goes: parts in this order, any you need, each once: ${SITE_PARTS.mine.join(", ")}. Only "eat" works in the mine, and no mobs.`,
+    "A shot does one thing: a part, a moment, or neither (looking round). Give a moment at least 2 seconds of narration (about 6 words); fight needs about 4 seconds (12 words), hide about 3.",
+    "Narration is the player talking, in the present: what he sees, what he fears, what he does. Say only what the shots show: name a zombie only in a beat that shows it; \"I hit it\" only on a fight shot; \"I eat\" only on an eat shot.",
+    "Most shots use the first_person camera; one or two wide or orbit shots may show the player from outside. No rain. Never write the never-show things.",
+  ].join("\n");
   return [
     `This is a gameplay video: "template": "mc_play", "site": "${s}". The player does the site's parts in this order, each once, as the "part" of a shot: ${SITE_PARTS[s].join(", ")}.`,
     "Most shots use the first_person camera; one or two wide or orbit shots may show the player from outside. A shot with no part shows the player waiting and looking round.",
@@ -276,7 +296,16 @@ export function shotListProblems(idea: Idea, format: string, want?: { kind: (typ
   if (want) {
     const isPlay = idea.template === "mc_play";
     if (want.kind === "gameplay" && !isPlay) p.push('The idea is gameplay: set "template": "mc_play".');
-    if (want.kind === "story" && isPlay) p.push('The idea is a story: set "template": "mc_world".');
+    const played = playedStory(format);
+    if (want.kind === "story" && isPlay && !played) p.push('The idea is a long story: set "template": "mc_world".');
+    if (want.kind === "story" && !isPlay && played) p.push('The idea is a story told by playing: set "template": "mc_play".');
+    if (want.kind === "story" && isPlay) {
+      if (want.site && idea.site !== want.site) p.push(`The idea is set in the ${want.site}: set "site": "${want.site}".`);
+      const moments = idea.beats.flatMap((b) => b.shots.map((x) => x.moment).filter(Boolean));
+      if (moments.length === 0) p.push(`A story told by playing needs at least one moment (${MOMENTS.join(", ")}): something has to happen to the player.`);
+      const parts = idea.beats.flatMap((b) => b.shots.map((x) => x.part).filter(Boolean));
+      if (!idea.built && idea.site === "house" && parts.length === 0) p.push('The house is neither built nor being built: set "built": true, or build it with parts.');
+    }
     if (want.kind === "gameplay" && isPlay) {
       const site = want.site ?? "house";
       if (idea.site !== site) p.push(`The idea is set in the ${site}: set "site": "${site}".`);
@@ -292,6 +321,35 @@ export function shotListProblems(idea: Idea, format: string, want?: { kind: (typ
     if (words > limit) p.push(`The narration has ${words} words; at most ${limit} fit. Cut ${words - limit} words.`);
     if (words < least) p.push(`The narration has ${words} words; a ${f} video needs at least ${least}. Add ${least - words} words.`);
     if (idea.beats.length > BEAT_LIMIT[f]) p.push(`${idea.beats.length} beats is too many: at most ${BEAT_LIMIT[f]}.`);
+  }
+  // honest footage in a played story: the narration says only what the game shows in that beat
+  if (idea.template === "mc_play" && want?.kind === "story") idea.beats.forEach((b, i) => {
+    const said = b.text.toLowerCase();
+    const has = (m: string) => b.shots.some((x) => x.moment === m);
+    if (/\bzombies?\b/.test(said) && !b.shots.some((x) => x.subject === "zombie")) {
+      p.push(`beats.${i}: the narration names a zombie but no shot of this beat shows one; show it (subject "zombie", at sunset or night) or don't name it.`);
+    }
+    if (/\bcreepers?\b/.test(said) && !b.shots.some((x) => x.subject === "creeper")) {
+      p.push(`beats.${i}: the narration names a creeper but no shot of this beat shows one; show it or don't name it.`);
+    }
+    const fight = said.match(/\b(fights?|fighting|hit it|hitting|swing|swings|kills?|killed|slays?|sword)\b/);
+    if (fight && !has("fight")) p.push(`beats.${i}: "${fight[0]}" needs a fight moment in this beat ("moment": "fight"), or say what we really see.`);
+    const eat = said.match(/\b(eat|eats|eating|ate|bread|munch)\b/);
+    if (eat && !has("eat")) p.push(`beats.${i}: "${eat[0]}" needs an eat moment in this beat ("moment": "eat").`);
+    const bang = said.match(/\b(explodes?|exploded|explosion|blows? up|breaks? (?:through|down|in))\b/);
+    if (bang) p.push(`beats.${i}: "${bang[0]}" can't be shown yet; say what we really see.`);
+  });
+  // a moment takes real game time: a beat too short for it can't be played (the scene stage would stop)
+  const MOMENT_WORDS = { fight: 12, hurt: 8, hide: 9, eat: 6 } as const;
+  if (idea.template === "mc_play") idea.beats.forEach((b, i) => {
+    const per = b.text.trim().split(/\s+/).length / Math.max(1, b.shots.length);
+    b.shots.forEach((x, k) => {
+      if (x.moment && per < MOMENT_WORDS[x.moment]) p.push(`beats.${i}.shots.${k}: "${x.moment}" needs about ${MOMENT_WORDS[x.moment]} words of narration for its shot to play in; give it more words or a beat of its own.`);
+    });
+  });
+  if (idea.template === "mc_play" && idea.built) {
+    const redo = idea.beats.flatMap((b) => b.shots.map((x) => x.part)).filter((x) => x && (BUILT_PARTS as readonly string[]).includes(x));
+    if (redo.length) p.push(`The house is already built: drop the parts ${[...new Set(redo)].join(", ")} (only "tree" is left).`);
   }
   // honest footage: what the narrator names must be on screen in that beat (story videos; gameplay has its own script)
   if (idea.template === "mc_world") idea.beats.forEach((b, i) => {
@@ -461,7 +519,7 @@ export function tidyShotList(raw: unknown): unknown {
     return { ...b, shots: b.shots.map((sh, k) => {
       if (!sh || typeof sh !== "object") return sh;
       const out: Record<string, unknown> = { ...sh };
-      if (!play) delete out.part;
+      if (!play) { delete out.part; delete out.moment; }
       const at = typeof out.at === "string" ? out.at.trim() : "";
       const inLine = at && typeof b.text === "string" && b.text.toLowerCase().includes(at.toLowerCase());
       if (k > 0 && !inLine && words.length > 1) out.at = words[Math.min(words.length - 1, Math.max(1, Math.round((words.length * k) / n)))];
@@ -494,8 +552,8 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   const want = { kind: rec.draft.recipe.kind ?? "story", site: rec.draft.recipe.site } as const;
   const messages = fill(prompt, {
     game_name: game.name, bible: bibleText(game), idea: rec.draft, format, length_rule: lengthRule,
-    kind_rules: kindRules(want.kind, want.site),
-    cameras: (want.kind === "gameplay" ? CAMERAS : WORLD_CAMERAS).join(", "), subjects: SUBJECTS.join(", "), actions: ACTIONS.join(", "), times: TIMES.join(", "),
+    kind_rules: kindRules(want.kind, want.site, format),
+    cameras: (want.kind === "gameplay" || playedStory(format) ? CAMERAS : WORLD_CAMERAS).join(", "), subjects: SUBJECTS.join(", "), actions: ACTIONS.join(", "), times: TIMES.join(", "),
     weather: WEATHER.join(", "), moods: MOODS.join(", "), looks: LOOKS.join(", "), sfx: SFX.join(", "),
     notes: lines(notes, "none"), errors: "",
   });

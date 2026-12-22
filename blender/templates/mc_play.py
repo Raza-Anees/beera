@@ -12,7 +12,7 @@ from mathutils import Euler, Vector
 
 import mc
 from mc_play_logic import BLOCK_ITEMS, Story, centre
-from story import rnd
+from story import rnd, smooth
 
 
 class Problem(Exception):
@@ -22,7 +22,8 @@ class Problem(Exception):
 
 ITEM_TEX = {"wooden_axe": "item/wooden_axe.png", "stone_pickaxe": "item/stone_pickaxe.png", "iron_pickaxe": "item/iron_pickaxe.png",
             "torch": "block/torch.png", "oak_door": "item/oak_door.png", "stick": "item/stick.png", "coal": "item/coal.png",
-            "raw_iron": "item/raw_iron.png", "diamond": "item/diamond.png"}
+            "raw_iron": "item/raw_iron.png", "diamond": "item/diamond.png", "iron_sword": "item/iron_sword.png",
+            "bread": "item/bread.png"}
 HUD = "gui/sprites/hud/"
 
 
@@ -141,10 +142,19 @@ def show(ob, visible):
 
 
 def door(name, coll, cell):
-    """A closed oak door, three pixels thick, on the inside edge of its cell (it was placed from inside)."""
-    root = bpy.data.objects.new(name, None)
+    """An oak door, three pixels thick, on the inside edge of its cell (it was placed from inside).
+    Returns (the door, its hinge): turning the hinge a quarter round about z opens it into the room."""
+    top = bpy.data.objects.new(name, None)
+    coll.objects.link(top)
+    top.location = (cell[0], cell[1], cell[2])
+    hinge = bpy.data.objects.new(name + "_hinge", None)
+    coll.objects.link(hinge)
+    hinge.parent = top
+    hinge.location = (0.0, 1.0, 0.0)
+    root = bpy.data.objects.new(name + "_panel", None)
     coll.objects.link(root)
-    root.location = (cell[0], cell[1], cell[2])
+    root.parent = hinge
+    root.location = (0.0, -1.0, 0.0)
     t = 3 / 16
     for k, rel in ((0, "block/oak_door_bottom.png"), (1, "block/oak_door_top.png")):
         mat = mc.material(rel, alpha=True)
@@ -167,7 +177,7 @@ def door(name, coll, cell):
         ob = bpy.data.objects.new(f"{name}_{k}", mesh)
         coll.objects.link(ob)
         ob.parent = root
-    return root
+    return top, hinge
 
 
 def sprite(name, coll, rel, size):
@@ -223,6 +233,7 @@ class Scene:
 
         # every block that comes or goes: one object for each (cell, block), shown when it is there
         self.objs = {}
+        self.door_hinge = None
         self.lights = []
         wanted = dict.fromkeys(site.breakable().items())
         for op in st.ops:
@@ -244,7 +255,8 @@ class Scene:
                 light.data.energy = 110.0
                 self.objs[(cell, block)] = (ob, light)
             elif block == "oak_door":
-                self.objs[(cell, block)] = (door(name, coll, cell), None)
+                ob, self.door_hinge = door(name, coll, cell)
+                self.objs[(cell, block)] = (ob, None)
             else:
                 self.objs[(cell, block)] = (mc.single_block(name, block, coll, cell), None)
 
@@ -292,6 +304,17 @@ class Scene:
         self.mobs = {}
         if "zombie" in st.mobs:
             self.mobs["zombie"] = mc.humanoid("Zombie", coll, "entity/zombie/zombie.png", old_layout=True)
+            # hit: the game tints a mob red for a moment
+            z = self.mobs["zombie"]
+            self.zombie_mat = next(iter(z.parts.values())).data.materials[0]
+            self.zombie_red = mc.material("entity/zombie/zombie.png", tint=(1.0, 0.45, 0.45), emit=0.3, key=("mob_red", "zombie"))
+        self.poof_obs = []
+        if any(e["kind"] == "die" for fx in st.mob_fx.values() for e in fx):
+            for k in range(8):                                   # the smoke a mob leaves when it dies
+                ob = sprite(f"Poof{k}", coll, "particle/generic_7.png", 1.0)
+                no_shadow(ob)
+                show(ob, False)
+                self.poof_obs.append(ob)
         if "creeper" in st.mobs:
             self.mobs["creeper"] = mc.creeper("Creeper", coll)
 
@@ -368,11 +391,19 @@ class Scene:
         put("HUD_hotbar", HUD + "hotbar.png", 182, 22, 0, 11)
         self.sel = put("HUD_sel", HUD + "hotbar_selection.png", 24, 23, -80, 11, 0.0004)
         put("HUD_xp", HUD + "experience_bar_background.png", 182, 5, 0, 26.5)
+        self.heart_obs, self.food_obs = [], []
         for i in range(10):
             put(f"HUD_hc{i}", HUD + "heart/container.png", 9, 9, -91 + 8 * i + 4.5, 34.5)
-            put(f"HUD_h{i}", HUD + "heart/full.png", 9, 9, -91 + 8 * i + 4.5, 34.5, 0.0004)
+            self.heart_obs.append((put(f"HUD_h{i}", HUD + "heart/full.png", 9, 9, -91 + 8 * i + 4.5, 34.5, 0.0004),
+                                   put(f"HUD_hh{i}", HUD + "heart/half.png", 9, 9, -91 + 8 * i + 4.5, 34.5, 0.0004)))
             put(f"HUD_fc{i}", HUD + "food_empty.png", 9, 9, 91 - 8 * i - 4.5, 34.5)
-            put(f"HUD_f{i}", HUD + "food_full.png", 9, 9, 91 - 8 * i - 4.5, 34.5, 0.0004)
+            self.food_obs.append((put(f"HUD_f{i}", HUD + "food_full.png", 9, 9, 91 - 8 * i - 4.5, 34.5, 0.0004),
+                                  put(f"HUD_fh{i}", HUD + "food_half.png", 9, 9, 91 - 8 * i - 4.5, 34.5, 0.0004)))
+        # hurt: the whole view flashes red
+        self.flash_mat = mc.flat_material("HUD_flash", (0.85, 0.05, 0.05), emit=0.6, alpha=0.0)
+        self.flash = quad("HUD_flash", coll, 2.2 * hw, 2.2 * hh, self.flash_mat, parent=self.hud)
+        self.flash.location = (0.0, 0.0, -d - 0.002)               # behind the HUD, in front of the world
+        self._hud_parts.append(self.flash)
         ch = quad("HUD_cross", coll, 15 * g, 15 * g, hud_material(HUD + "crosshair.png"), parent=self.hud)
         ch.location = (0, 0, -d)
         self._hud_parts.append(ch)
@@ -406,6 +437,11 @@ class Scene:
             k = math.sin(math.pi * sw)
             v = (v + Vector((-0.18 * k, -0.30 * k, 0.0))).normalized()
             p += Vector((-0.04 * k, 0.02 * k, -0.05 * k))
+        eat = st.eating(t)
+        if eat is not None:                                  # eating: the food comes up to the middle and bobs
+            k = smooth(min(1.0, eat / 0.25))
+            p += Vector((-0.13 * k, 0.09 * k + 0.012 * k * math.sin(eat * 22.0), 0.02 * k))
+            v = (v + Vector((-0.12 * k, -0.10 * k, 0.0))).normalized()
         self.hand.location = p
         self.hand.rotation_euler = v.to_track_quat("-Z", "Y").to_euler()
         item = st.holding(t)
@@ -427,6 +463,14 @@ class Scene:
         show(self.hud, first)
         if not first:
             return
+        st = self.story
+        for icons, v in ((self.heart_obs, st.hearts(t)), (self.food_obs, st.food(t))):
+            for i, (full, half) in enumerate(icons):
+                show(full, 2 * i + 2 <= v)
+                show(half, 2 * i + 1 == v)
+        a = st.hurt_flash(t)
+        mc.set_alpha(self.flash_mat, 0.45 * a)
+        show(self.flash, a > 0.01)
         bar, slot = self.story.hotbar(t)
         g, y0 = self._g, self._y0
         self.sel.location = ((-80 + 20 * slot) * g, y0 + 11 * g, -self.d + 0.0004)
@@ -467,6 +511,18 @@ class Scene:
         else:
             show(self.crack, False)
 
+        if self.door_hinge is not None:
+            self.door_hinge.rotation_euler = (0.0, 0.0, 0.5 * math.pi * st.door_open(t))
+        puffs = st.poofs(t)
+        for k, ob in enumerate(self.poof_obs):
+            on = k < len(puffs)
+            show(ob, on)
+            if on:
+                p, size, fade = puffs[k]
+                ob.location = p
+                ob.scale = (size * (1 - 0.4 * fade),) * 3
+                mc.look_at(ob, self.cam.location)
+
         for op in self._breaks:
             ob, is_block = self.drop_objs[id(op)]
             d = st.drop_at(op, t)
@@ -486,16 +542,28 @@ class Scene:
             mc.walk_pose(self.steve, pl["bob"], stride=0.7 if pl["walking"] else 0.0)
             sw = st.swing(t)
             arm = -0.5 - 1.1 * math.sin(math.pi * sw) if sw is not None else (0.0 if pl["walking"] else -0.15)
+            if st.eating(t) is not None:
+                arm = -1.35 + 0.08 * math.sin(st.eating(t) * 22.0)
             self.steve.pose(arm_r=arm, head=(-pl["pitch"] * 0.8, 0.0))
         for who, mob in self.mobs.items():
             m = st.mob(who, t)
             mob.show(m is not None)
             if m is None:
                 continue
-            mob.place(m["loc"], math.pi - m["yaw"])
+            fall = m.get("fall", 0.0)
+            yaw = math.pi - m["yaw"]
+            fwd = (math.sin(m["yaw"]), math.cos(m["yaw"]))
+            lunge = 0.25 * m.get("attack", 0.0)
+            mob.place((m["loc"][0] + lunge * fwd[0], m["loc"][1] + lunge * fwd[1], 0.0), yaw, roll=0.5 * math.pi * fall)
             if who == "zombie":
-                mc.walk_pose(mob, m["phase"], stride=0.7 if m["walking"] else 0.0, zombie=True)
+                mc.walk_pose(mob, m["phase"], stride=0.7 if m["walking"] and not fall else 0.0, zombie=True)
                 mob.pose(head=(0.04 * math.sin(t * 1.3), 0.25 * math.sin(t * 0.8)))
+                if m.get("attack"):
+                    a = -math.pi / 2 - 0.5 * m["attack"]
+                    mob.pose(arm_r=a, arm_l=a)
+                red = m.get("red", 0.0) > 0.3
+                for part in mob.parts.values():
+                    part.data.materials[0] = self.zombie_red if red else self.zombie_mat
 
         pos, look, lens = st.camera(t)
         self.cam.data.lens = lens

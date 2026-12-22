@@ -7,7 +7,7 @@ import { SITES } from "./idea.ts";
 
 export const STRUCTURES = ["story", "challenge", "countdown", "before_after", "journey", "loop", "ranking", "build"] as const;
 export const HOOK_TYPES = ["danger_reveal", "impossible_build", "countdown", "question", "before_after", "cold_open", "pov", "fail"] as const;
-// what kind of video: a story the narrator tells (mc_world), or the game being played (mc_play)
+// what kind of video: a story (short ones played in mc_play with story moments, long ones told by a camera in mc_world), or a site built or dug in full (mc_play)
 export const KINDS = ["story", "gameplay"] as const;
 // how much of a video is the player's own view (worked out from the shot list, for the learning loop)
 export const VIEWS = ["first_person", "mixed", "third_person"] as const;
@@ -21,7 +21,7 @@ export function viewOf(shots: { start: number; end: number; camera: string }[]):
 // BUILD_SPEC.md section 5: the recipe. The gate compares these between videos.
 export const Recipe = z.object({
   kind: z.enum(KINDS).optional(),             // missing: a story (every recipe from before gameplay)
-  site: z.enum(SITES).optional(),             // gameplay only: house or mine
+  site: z.enum(SITES).optional(),             // gameplay, and short stories: house or mine
   hook_type: z.enum(HOOK_TYPES),
   structure: z.enum(STRUCTURES),
   opening_shot: z.string().min(2).max(80),

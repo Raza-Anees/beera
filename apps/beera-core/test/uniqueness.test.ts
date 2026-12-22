@@ -48,6 +48,17 @@ describe("uniqueness gate", () => {
     expect(gateReasons(draft({ hook_type: "pov" }), null, list).reasons.join(" ")).not.toMatch(/Same hook type/);
   });
 
+  it("turns away a title that leans on a worn-out word, but not a common one", () => {
+    const list = ["THE TORCH TRICK", "ONE TORCH LEFT", "TORCHES AT NIGHT", "THE LAST DOOR", "A NEW DAY"].map((t, i) => past(t, null, `2026-12-1${i}`));
+    const g = gateReasons(draft({ hook_type: "countdown" }), null, list);            // "THE LAST TORCH": torch is in 3 of them
+    expect(g.reasons.join(" ")).toMatch(/leans on "torch"/);
+    const fresh = { ...draft({ hook_type: "countdown" }), title_lines: ["THE LAST", "NIGHT"] };
+    expect(gateReasons(fresh, null, list).reasons.join(" ")).not.toMatch(/leans on/);   // "last" twice, "night" is common
+    const old = list.map((p, i) => ({ ...p, created_at: `2026-11-0${i}` }));
+    const newer = Array.from({ length: 15 }, (_, i) => past(`STORY ${i} OF MANY`, null, `2026-12-${10 + i}`));
+    expect(gateReasons(draft({ hook_type: "countdown" }), null, [...old, ...newer]).reasons.join(" ")).not.toMatch(/leans on/);   // only the last 15 count
+  });
+
   it("counts recipe changes without caring about case or punctuation", () => {
     expect(recipeChanges(recipe, { ...recipe, opening_shot: "Close on Steve!", pacing: "steady" })).toEqual(["pacing"]);
   });

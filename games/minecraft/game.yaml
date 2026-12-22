@@ -27,12 +27,20 @@ brand:
   end_card: ""
 bible:
   core_loop: Explore a blocky world, gather blocks, build, and survive the night.
+  # only what Beera can show: an idea built on anything else is sent back
   mechanics:
-    - day and night cycle
-    - zombies burn in daylight unless shaded or in rain
-    - creepers hiss and explode near players
-    - placing and breaking blocks
+    - day and night cycle; the sun sets, the stars come out, dawn
+    - zombies burn in daylight unless shaded or in rain; they come at sunset and at night
+    - zombies walk at you and hit you; you lose hearts, the screen flashes red, you are knocked back
+    - an iron sword kills a zombie in 3 hits; it flashes red, falls over and goes up in smoke
+    - a new zombie can come out of the dark after one dies
+    - zombies can't open a wooden door; inside a shut house you are safe, but they look in at the window
+    - "hunger: the food bar drops; eating bread takes a moment and fills it; you can only eat when hungry"
+    - creepers hiss and explode near players (seen from far away only; no explosion is shown yet)
+    - placing and breaking blocks, at real speed, with the right tool (wood by hand or axe, stone and coal with a pickaxe, iron with a stone pickaxe, diamond with an iron pickaxe)
+    - crafting table, planks and sticks; glass from sand; doors open and close
     - torches light the dark
+    - digging down a staircase; caves, coal and iron ore, lava that you wall off, diamonds deep down
   characters:
     - Steve (the player)
     - zombie (called Gary in our stories)
@@ -40,18 +48,37 @@ bible:
   vehicles: []
   levels_items:
     - grass, dirt, stone, oak trees, flowers, river
-    - torch
+    - torch, crafting table, oak planks, cobblestone, glass, oak door
+    - wooden axe, stone pickaxe, iron pickaxe, iron sword, bread
+    - coal, raw iron, diamonds, lava
+  places:
+    - "the house: a small oak and cobblestone house by a tree, built on camera or already standing"
+    - "the mine: a staircase dug into a hill, down to coal, iron, lava and diamonds"
+    - "the meadow and river round the house (story videos told by a camera)"
+  story_engines:
+    - "first night: the sun is going down and there is no shelter yet"
+    - "race against time: the build or the dig must be done before dark"
+    - "something at the window: a face in the glass, a knock, a mystery"
+    - "the fight: a zombie gets too close and the player has to deal with it"
+    - "a plan that goes wrong: comedy, and how the player fixes it"
+    - "hungry: the food bar is low and there is work left to do"
+    - "a challenge: a rule the player sets himself (no torches, one tool, ten minutes)"
+    - "the lucky find: digging for one thing and finding another"
+    - "a rule of the game explained by playing it (why zombies burn, why doors stop them)"
   usps: []
   tone: warm and a little funny; short stories with a clear ending
   never_show:
     - features Minecraft does not have
+    - mobs, blocks or places Beera can't draw yet (skeletons, spiders, the Nether, villages, boats)
+    - a creeper explosion, or a zombie breaking a door down
     - zombies walking unharmed in full daylight
     - Mojang logos or the game's own music
   sample_clips: []
 asset_packs:
-  # the mc_world template uses your own copy's textures (assets/mc, git-ignored, never shared)
+  # the mc_world and mc_play templates use your own copy's textures (assets/mc, git-ignored, never shared)
   templates:
     - mc_world
+    - mc_play
   characters: []
   environments: []
   props: []

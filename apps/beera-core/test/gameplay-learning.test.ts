@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { EXAMPLE_IDEA, Idea, IdeaDraft, viewOf } from "@beera/shared";
+import { EXAMPLE_IDEA, EXAMPLE_PLAYED, Idea, IdeaDraft, viewOf } from "@beera/shared";
 import { findings, rng, suggest, type Scoredrecipe } from "../src/analytics.ts";
 import { kindRules, kindsText, shotListProblems } from "../src/creative.ts";
 import { recipeChanges } from "../src/uniqueness.ts";
@@ -45,18 +45,44 @@ describe("the ideas writer", () => {
     expect(kindsText("long")).toMatch(/story ideas only/);
   });
   it("gives the shot-list writer the kind's rules", () => {
-    expect(kindRules("story")).toMatch(/mc_world/);
+    expect(kindRules("story", undefined, "long")).toMatch(/mc_world/);              // long stories are still told by a camera
+    expect(kindRules("story")).toMatch(/"template": "mc_play".*\n.*"fight"/);         // short ones are played
+    expect(kindRules("story", "mine")).toMatch(/Only "eat" works in the mine/);
+    expect(kindsText("short_60")).toMatch(/told by PLAYING/);
+    expect(kindsText("long")).not.toMatch(/told by PLAYING/);
     expect(kindRules("gameplay", "mine")).toMatch(/"site": "mine".*entrance, stairs, coal/);
   });
   it("checks the shot list against the idea's kind", () => {
     const house = Idea.parse(read("one-day-house.json"));
     expect(shotListProblems(house, "short_60", { kind: "gameplay", site: "house" })).toEqual([]);
     expect(shotListProblems(house, "short_60", { kind: "gameplay", site: "mine" }).join(" ")).toMatch(/set "site": "mine"/);
-    expect(shotListProblems(house, "short_60", { kind: "story" }).join(" ")).toMatch(/mc_world/);
+    expect(shotListProblems(house, "short_60", { kind: "story" }).join(" ")).toMatch(/at least one moment/);
+    expect(shotListProblems(house, "long", { kind: "story" }).join(" ")).toMatch(/mc_world/);
+    expect(shotListProblems(Idea.parse(EXAMPLE_IDEA), "short_30", { kind: "story" }).join(" ")).toMatch(/told by playing: set "template": "mc_play"/);
+    expect(shotListProblems(Idea.parse(EXAMPLE_PLAYED), "short_30", { kind: "story", site: "house" })).toEqual([]);
     expect(shotListProblems(Idea.parse(EXAMPLE_IDEA), "short_30", { kind: "gameplay", site: "house" }).join(" ")).toMatch(/mc_play/);
     const missing = structuredClone(read("one-day-house.json"));
     delete missing.beats[5].shots[0].part;                  // no roof
     expect(shotListProblems(Idea.parse(missing), "short_60", { kind: "gameplay", site: "house" }).join(" ")).toMatch(/every part of the house/);
+  });
+  it("keeps a played story honest and playable", () => {
+    const want = { kind: "story", site: "house" } as const;
+    const said = (i: number, text: string) => { const x = structuredClone(EXAMPLE_PLAYED) as any; x.beats[i].text = text; return Idea.parse(x); };
+    expect(shotListProblems(said(0, "The sun is going down. I eat a loaf of bread by the door."), "short_30", want).join(" ")).toMatch(/needs an eat moment/);
+    expect(shotListProblems(said(3, "I'm starving, so I grab my sword and hit it hard again."), "short_30", want).join(" ")).toMatch(/needs a fight moment/);
+    expect(shotListProblems(said(0, "A zombie is out there somewhere, I can feel it."), "short_30", want).join(" ")).toMatch(/names a zombie/);
+    expect(shotListProblems(said(2, "Sword out. It falls."), "short_30", want).join(" ")).toMatch(/"fight" needs about 12 words/);
+    const bad = structuredClone(EXAMPLE_PLAYED) as any;
+    bad.built = false;                                                        // no door to hide behind
+    expect(Idea.safeParse(bad).error?.issues.map((x) => x.message).join(" ")).toMatch(/hide needs the door/);
+    bad.built = true; bad.beats[0].shots[0].part = "walls";                    // a built house is not built again
+    expect(Idea.safeParse(bad).error?.issues.map((x) => x.message).join(" ")).toMatch(/already built/);
+    const late = structuredClone(EXAMPLE_PLAYED) as any;
+    late.beats[5].shots[0].moment = "fight";                                  // after hiding, no zombie can reach him
+    expect(Idea.safeParse(late).error?.issues.map((x) => x.message).join(" ")).toMatch(/after hiding/);
+    const world = structuredClone(EXAMPLE_IDEA) as any;
+    world.beats[0].shots[0].moment = "eat";
+    expect(Idea.safeParse(world).error?.issues.map((x) => x.message).join(" ")).toMatch(/moments need the mc_play template/);
   });
   it("counts story or gameplay as a change between ideas, and old recipes as stories", () => {
     const base = { hook_type: "pov", structure: "build", opening_shot: "a tree", camera_language: "first person", pacing: "steady",

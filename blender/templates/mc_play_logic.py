@@ -17,6 +17,17 @@ Rules kept, so the footage is honest (BUILD_SPEC: never show what the game does 
   - zombies do not break a wooden door (normal difficulty) and do not come through glass
   - nothing floats up into place, nothing pops: blocks appear at once, as in the game
 Jump cuts between shots are editing (the hotbar may have new blocks after one), not a game feature.
+
+Story moments (a shot's "moment"), so a story is told by playing, not by puppets:
+  fight   a zombie walks up; three hits with an iron sword (each flashes it red and knocks it back), it falls
+          and goes up in smoke, as mobs do
+  hurt    a zombie walks up and hits the player: 3 health points (normal difficulty), the screen flashes red,
+          the player is knocked back
+  eat     bread: the hand comes up, 1.6 s of eating (the game's time), the food bar fills by 5 points; only
+          when the bar is not full, as in the game
+  hide    run to the house, open the door, go in, turn round and shut it. Needs the door: the house is built
+          at the start ("built") or the door part came before
+A built house ("built": true) stands from the first frame: its blocks are there, and no house part is done again.
 """
 import math
 
@@ -45,6 +56,11 @@ DROP = {"stone": "cobblestone", "coal_ore": "coal", "iron_ore": "raw_iron", "dee
 BLOCK_ITEMS = {"oak_log", "oak_planks", "cobblestone", "glass", "crafting_table", "cobbled_deepslate", "dirt", "stone"}
 
 HOUSE_PARTS = ("tree", "table", "foundation", "walls", "windows", "roof", "door", "torches")
+MOMENTS = ("fight", "hurt", "eat", "hide")
+HOUSE_BUILT = ("table", "foundation", "walls", "windows", "roof", "door", "torches")   # what a built house has from the start
+ZOMBIE_WALK = 1.9              # blocks per second
+HP, FOOD = 20, 20              # health and food points (the HUD shows each icon as 2 points)
+GONE = 0.9                     # a mob that dies falls over, then is gone this long after
 MINE_PARTS = ("entrance", "stairs", "coal", "torch", "iron", "deep", "lava", "diamonds")
 
 
@@ -239,6 +255,16 @@ class Story:
         self.hotbar_keys = []    # (t, [9 items or None])
         self.mobs = {}           # who -> [(t, x, y, yaw, walking)]
         self.problems = []       # rules a shot list could not keep (the tests fail on any)
+        self.built = bool(timeline.get("built")) and self.site_name == "house"
+        self.swings = []         # sword swings: t
+        self.mob_fx = {}         # who -> [{"t", "kind": "hit" | "die" | "attack"}]
+        self.spawns = {}         # who -> times a mob appears (again)
+        self.hp_keys = [(0.0, HP)]
+        self.food_keys = [(0.0, FOOD)]
+        self.hits = []           # times the player is hurt
+        self.eats = []           # (t0, t1)
+        self.door_keys = []      # (t, open)
+        self.sounds = []         # the moments' game sounds: {"t", "type", "pitch"}
         self._plan()
 
     # ---------------------------------------------------------- sun and sky
@@ -266,13 +292,38 @@ class Story:
         self.hotbar_keys.append((0.0, list(bar)))
         self.held.append((0.0, next((i for i in bar if i), "hand")))
         self.cur = {"pos": pos, "yaw": yaw, "pitch": pitch, "bar": bar}
+        if self.built:
+            for part in HOUSE_BUILT:
+                for x, y, z, b in site.plan[part]:
+                    self.ops.append({"kind": "place", "cell": (x, y, z), "block": b, "t0": -1.0, "t1": -1.0, "tool": b, "built": True})
+                    self.placed[(x, y, z)] = b
+        if any(s.get("moment") == "eat" for s in self.shots):
+            self.food_keys = [(0.0, 12)]           # hungry: the game lets you eat only when the food bar is not full
         done = set()
         for s in self.shots:
             part = s.get("part")
-            if s["subject"] in ("zombie", "creeper"):
+            moment = s.get("moment")
+            if s["subject"] in ("zombie", "creeper") and moment not in ("fight", "hurt"):
                 self._mob_shot(s)
-            if part and part not in done:
+            if part and moment:
+                self.problems.append(f"a shot does one thing: {part} or {moment}, not both")
+            if moment:
+                if moment not in MOMENTS:
+                    self.problems.append(f"no moment called {moment}")
+                    self._idle(s)
+                    continue
+                getattr(self, "_moment_" + moment)(s)
+                over = self.keys[-1][0] - s["end"]
+                if over > 0.05:
+                    self.problems.append(f"{moment} needs {over:.1f} s more than its shot has: give that beat more words")
+                else:
+                    self._linger(s)
+            elif part and part not in done:
                 done.add(part)
+                if self.built and part in HOUSE_BUILT:
+                    self.problems.append(f"the house is already built: no {part} part")
+                    self._idle(s)
+                    continue
                 getattr(self, "_part_" + part)(s)
                 over = self.keys[-1][0] - s["end"]
                 if over > 0.05:
@@ -291,6 +342,8 @@ class Story:
         start = k[-1][0]
         for op in self.ops:                                        # never turn away from a block being broken
             start = max(start, op["t1"] + 0.15 if op["kind"] == "break" else op["t0"] + 0.25)
+        for t0, t1 in self.eats:                                   # nor while eating
+            start = max(start, t1 + 0.1)
         left = s["end"] - 0.02 - start
         if left < 0.35:
             self._key(s["end"] - 0.02)
@@ -755,14 +808,59 @@ class Story:
             p = self.cur["pos"]
             stop = (p[0], p[1] + 3.2)
             start = (p[0], p[1] + 9.0)
-        if not path:
+        if not path or self._dead(who, s["start"]):                # first seen, or a new one after the last died
             path.append((s["start"], *start, 0.0, False))
-        yaw, _ = look_angles((*start, 0), (*stop, 0))
-        walk_end = min(s["end"], s["start"] + math.dist(start, stop) / 1.9)
+            self.spawns.setdefault(who, []).append(s["start"])
+        here = path[-1][1:3]
+        yaw, _ = look_angles((*here, 0), (*stop, 0))
+        walk_end = min(s["end"], s["start"] + math.dist(here, stop) / ZOMBIE_WALK)
         path.append((s["start"] + 0.01, *path[-1][1:3], yaw, True))
         path.append((walk_end, *stop, yaw, False))
 
+    def _dead(self, who, t):
+        """Whether the last one of these died before t (and none came since)."""
+        die = max((e["t"] for e in self.mob_fx.get(who, []) if e["kind"] == "die" and e["t"] <= t), default=None)
+        if die is None:
+            return False
+        return not any(die < k <= t for k in self.spawns.get(who, []))
+
     def mob(self, who, t):
+        """Where a mob is and how it looks at t, or None when there is none: loc, yaw, walking, phase,
+        red (0..1, just hit), fall (0..1, dying), attack (0..1, its arms swing at the player)."""
+        m = self._mob_at(who, t)
+        if m is None:
+            return None
+        fx = self.mob_fx.get(who, [])
+        die = max((e["t"] for e in fx if e["kind"] == "die" and e["t"] <= t), default=None)
+        fresh = die is not None and not any(die < k <= t for k in self.spawns.get(who, []))
+        if fresh and t >= die + GONE:
+            return None
+        red = max((1.0 - (t - e["t"]) / 0.35 for e in fx if e["kind"] in ("hit", "die") and 0 <= t - e["t"] < 0.35), default=0.0)
+        if fresh:
+            red = max(red, 0.8)
+        att = max((math.sin(math.pi * (t - e["t"]) / 0.4) for e in fx if e["kind"] == "attack" and 0 <= t - e["t"] < 0.4), default=0.0)
+        return dict(m, red=red, fall=smooth(clamp((t - die) / 0.45)) if fresh else 0.0, attack=att)
+
+    def poofs(self, t):
+        """The smoke where a mob died: [(position, size, 0..1 how faded)]."""
+        out = []
+        for who, fx in self.mob_fx.items():
+            for e in fx:
+                age = t - e["t"] - 0.45
+                if e["kind"] != "die" or not (0 <= age < 0.7):
+                    continue
+                m = self._mob_at(who, e["t"])
+                if m is None:
+                    continue
+                x, y, _ = m["loc"]
+                for k in range(8):
+                    a = 2 * math.pi * k / 8 + rnd(k + int(e["t"] * 10))
+                    r = 0.25 + 0.5 * age
+                    out.append(((x + r * math.cos(a), y + r * math.sin(a), 0.3 + 0.25 * (k % 3) + 0.9 * age),
+                                0.22 + 0.08 * (k % 2), age / 0.7))
+        return out
+
+    def _mob_at(self, who, t):
         path = self.mobs.get(who)
         if not path or t < path[0][0]:
             return None
@@ -774,6 +872,173 @@ class Story:
                 u = (t - a[0]) / max(1e-6, b[0] - a[0])
                 x, y = a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u
                 return {"loc": (x, y, 0.0), "yaw": b[3], "walking": b[4], "phase": 2.6 * math.dist(a[1:3], (x, y))}
+        return None
+
+    # ---------------------------------------------------------- story moments
+    def _mob_ok(self, s, what):
+        if self.site_name != "house":
+            self.problems.append(f"{what}: the mine has no room for mobs yet")
+            return False
+        if s["subject"] != "zombie":
+            self.problems.append(f"{what} needs a zombie (subject zombie)")
+            return False
+        if s["time"] in ("day", "dawn") and not s.get("lapse"):
+            self.problems.append(f"{what}: zombies come out at sunset or night (they burn in daylight)")
+            return False
+        if self.site.inside(self.cur["pos"]):
+            self.problems.append(f"{what}: the player is inside the house; zombies can't get in")
+            return False
+        return True
+
+    def _approach(self, s, near):
+        """The zombie walks up to the player and stops `near` blocks away; the player turns to face it.
+        Returns (when it gets there, the way it faces: (x, y))."""
+        t = s["start"]
+        p = self.cur["pos"]
+        path = self.mobs.setdefault("zombie", [])
+        here = None
+        if path and not self._dead("zombie", t):
+            m = self._mob_at("zombie", t)
+            here = m["loc"][:2] if m else None
+        if here is None:                               # it comes out of the dark a few blocks off, away from the house
+            a = -2.4 + 0.8 * rnd(self.seed + int(t * 10))
+            here = (p[0] + 4.6 * math.sin(a), p[1] + 4.6 * math.cos(a))
+            path.append((t, *here, 0.0, False))
+            self.spawns.setdefault("zombie", []).append(t)
+        d = max(1e-6, math.dist(here, p[:2]))
+        ux, uy = (p[0] - here[0]) / d, (p[1] - here[1]) / d
+        stop = (p[0] - near * ux, p[1] - near * uy) if d > near else here
+        yaw, _ = look_angles((*here, 0.0), (p[0], p[1], 0.0))
+        arrive = t + 0.02 + math.dist(here, stop) / ZOMBIE_WALK
+        path.append((t + 0.01, *here, yaw, True))
+        path.append((arrive, *stop, yaw, False))
+        face, pitch = look_angles(self._eye(), (stop[0], stop[1], 1.3))
+        self._key(t + 0.3, yaw=face, pitch=pitch)
+        self._key(max(arrive, t + 0.35))
+        return arrive, (ux, uy)
+
+    def _moment_fight(self, s):
+        if not self._mob_ok(s, "fight"):
+            return self._idle(dict(s, subject="steve"))
+        self._hold(s["start"], "iron_sword")
+        arrive, (ux, uy) = self._approach(s, near=1.7)
+        path = self.mobs["zombie"]
+        fx = self.mob_fx.setdefault("zombie", [])
+        t = arrive + 0.05
+        for k in range(3):                             # an iron sword: 6 damage a hit, a zombie has 20 health: 3 hits (with a crit) and it falls
+            th = t + 0.55 * k
+            self.swings.append(th)
+            hit = th + 0.1
+            fx.append({"t": hit, "kind": "die" if k == 2 else "hit"})
+            self.sounds.append({"t": round(hit, 3), "type": "hit", "pitch": round(0.35 + 0.15 * k, 3)})
+            x, y = path[-1][1], path[-1][2]
+            yaw = path[-1][3]
+            back = (x + 0.55 * ux, y + 0.55 * uy)          # knocked back, away from the player
+            path.append((hit, x, y, yaw, False))
+            path.append((hit + 0.18, *back, yaw, False))
+            if k < 2:
+                path.append((hit + 0.45, x, y, yaw, True))   # and it comes on again
+        die = t + 0.55 * 2 + 0.1
+        self.sounds.append({"t": round(die + 0.45, 3), "type": "poof", "pitch": 0.5})
+        self._key(die + 0.2)
+        self._key(die + GONE + 0.1, pitch=self.cur["pitch"] - 0.08)   # looking down where it fell
+
+    def _moment_hurt(self, s):
+        if not self._mob_ok(s, "hurt"):
+            return self._idle(dict(s, subject="steve"))
+        arrive, (ux, uy) = self._approach(s, near=1.3)
+        fx = self.mob_fx.setdefault("zombie", [])
+        ta = arrive + 0.1
+        fx.append({"t": ta, "kind": "attack"})
+        hit = ta + 0.25
+        hp = self.hp_keys[-1][1]
+        if hp <= 3:
+            self.problems.append("hurt: one more hit would kill the player")
+            return
+        self.hp_keys.append((hit, hp - 3))
+        self.hits.append(hit)
+        self.sounds.append({"t": round(hit, 3), "type": "hurt", "pitch": 0.5})
+        p = self.cur["pos"]
+        away = (p[0] + 0.7 * ux, p[1] + 0.7 * uy, p[2])
+        blocked = self._blocked() | set(self._solid_now)
+        if any((math.floor(away[0] + ox), math.floor(away[1] + oy), math.floor(away[2] + dz)) in blocked
+               for ox in (-0.3, 0.3) for oy in (-0.3, 0.3) for dz in (0.05, 1.0, 1.75)):
+            away = p                                   # a wall behind: no room to be knocked back
+        self._key(hit, pitch=self.cur["pitch"])
+        self._key(hit + 0.2, pos=away, pitch=self.cur["pitch"] + 0.12)
+        self._key(hit + 0.6, pitch=self.cur["pitch"] - 0.12)
+
+    def _moment_eat(self, s):
+        food = self.food_keys[-1][1]
+        if food >= FOOD:
+            self.problems.append("eat: the food bar is full, and Minecraft only lets you eat when hungry")
+            return self._idle(dict(s, subject="steve"))
+        t = s["start"] + 0.15
+        self._hold(t, "bread")
+        t0, t1 = t + 0.25, t + 0.25 + 1.6
+        self.eats.append((t0, t1))
+        k = t0
+        while k < t1 - 0.1:
+            self.sounds.append({"t": round(k, 3), "type": "eat", "pitch": round(0.3 + 0.4 * rnd(int(k * 100)), 3)})
+            k += 0.23
+        self.food_keys.append((t1, min(FOOD, food + 5)))   # bread: 5 food points
+        self._key(t0, pitch=self.cur["pitch"] - 0.06)
+        self._key(t1 + 0.1, pitch=self.cur["pitch"] + 0.06)
+
+    def _moment_hide(self, s):
+        site = self.site
+        if self.site_name != "house":
+            self.problems.append("hide needs the house")
+            return self._idle(dict(s, subject="steve"))
+        cell = (site.door[0], site.door[1], 0)
+        if self.placed.get(cell) != "oak_door":
+            self.problems.append('hide needs the house\'s door: start with the house built ("built": true) or build the door first')
+            return self._idle(dict(s, subject="steve"))
+        if site.inside(self.cur["pos"]):
+            self.problems.append("hide: the player is already inside")
+            return self._idle(dict(s, subject="steve"))
+        front = (site.door[0] + 0.5, site.door[1] - 0.8, 0.0)
+        t = self._walk_to(s["start"], front, speed=SPRINT)
+        yaw, _ = look_angles(self._eye(), (site.door[0] + 0.5, site.door[1] + 0.5, 1.0))
+        self._key(t + 0.15, yaw=yaw, pitch=-0.05)
+        t_open = t + 0.2
+        self.door_keys.append((t_open, True))
+        self.sounds.append({"t": round(t_open, 3), "type": "door", "pitch": 0.6})
+        inside = (site.door[0] + 0.5, site.door[1] + 1.9, 0.0)
+        t_in = t_open + 0.3 + math.dist(front[:2], inside[:2]) / SPRINT
+        self._key(t_open + 0.3)
+        self._key(t_in, pos=inside)
+        self._key(t_in + 0.35, yaw=yaw + math.pi, pitch=-0.05)        # turn round
+        self.door_keys.append((t_in + 0.45, False))                     # and shut it
+        self.sounds.append({"t": round(t_in + 0.45, 3), "type": "door", "pitch": 0.4})
+        self._key(t_in + 0.8)
+
+    def door_open(self, t):
+        """0 shut .. 1 open: the door swings in a fifth of a second."""
+        v = 0.0
+        for k, opened in self.door_keys:
+            if k > t:
+                break
+            u = clamp((t - k) / 0.2)
+            v = u if opened else 1.0 - u
+        return v
+
+    def hearts(self, t):
+        """Health points at t (0-20)."""
+        return next((v for k, v in reversed(self.hp_keys) if k <= t), HP)
+
+    def food(self, t):
+        return next((v for k, v in reversed(self.food_keys) if k <= t), FOOD)
+
+    def hurt_flash(self, t):
+        """0..1: the red flash after the player is hit."""
+        return max((1.0 - (t - k) / 0.4 for k in self.hits if 0 <= t - k < 0.4), default=0.0)
+
+    def eating(self, t):
+        """Seconds into eating, or None."""
+        for t0, t1 in self.eats:
+            if t0 <= t < t1:
+                return t - t0
         return None
 
     # ---------------------------------------------------------- what the renderer asks
@@ -832,7 +1097,10 @@ class Story:
         return out
 
     def swing(self, t):
-        """0..1 phase of the arm swing (placing swings once, breaking swings over and over), or None."""
+        """0..1 phase of the arm swing (placing swings once, breaking swings over and over, a sword hit), or None."""
+        for k in self.swings:
+            if 0 <= t - k < 0.3:
+                return (t - k) / 0.3
         for op in self.ops:
             if op["kind"] == "place" and 0 <= t - op["t0"] < 0.25:
                 return (t - op["t0"]) / 0.25
@@ -957,7 +1225,7 @@ class Story:
         """The same camera as the hero picture `after`, just before the first block goes down: the "before"
         half of a split thumbnail (before | after). Both halves are real moments of the video.
         None when the story has no clean before (underground, the camera would sit inside the rock)."""
-        if self.site_name != "house":
+        if self.site_name != "house" or self.built:
             return None
         first = min((o["t0"] for o in self.ops if o["kind"] == "place"), default=None)
         if first is None:
@@ -1092,7 +1360,10 @@ class Story:
     def events(self):
         """Sounds the game makes: each block placed, each hit while breaking, the break, the pick-up pop, steps."""
         out = []
+        out += [dict(e) for e in self.sounds]
         for op in self.ops:
+            if op.get("built"):
+                continue
             if op["kind"] == "place":
                 out.append({"t": round(op["t0"], 3), "type": "place",
                             "pitch": round(0.3 + 0.4 * rnd(int(op["t0"] * 100)), 3)})
