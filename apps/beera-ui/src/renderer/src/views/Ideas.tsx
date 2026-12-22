@@ -23,6 +23,9 @@ const SKIES = [
 ];
 const sky = (t: string) => SKIES[[...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % SKIES.length];
 const nice = (t: string) => t.replace(/_/g, " ");
+// how many ideas one batch writes: fewer is quicker on a PC without a usable graphics card
+const COUNTS = [2, 4, 6, 8, 10] as const;
+const WORDS: Record<number, string> = { 2: "two", 4: "four", 6: "six", 8: "eight", 10: "ten" };
 
 function ModelBanner() {
   const m = useQuery({ queryKey: ["llm"], queryFn: () => api<LlmStatus>("GET", "/api/llm"), refetchInterval: 15000 });
@@ -138,13 +141,13 @@ function IdeaCard({ idea, order }: { idea: IdeaRecord; order: number }) {
 }
 
 // how every idea is made; while a batch is being written, the steps follow it live
-function Flow({ job }: { job: Job | undefined }) {
+function Flow({ job, count }: { job: Job | undefined; count: number }) {
   const st = (name: string) => job?.stages.find((s) => s.name === name);
   const write = st("ideation"), check = st("uniqueness");
   const steps = [
     { icon: BookOpen, title: "Read", text: "The game's rules, your notes, what worked and what you turned down.",
       state: !job ? "idle" : write?.status === "done" ? "done" : write?.status === "running" ? "now" : "next" },
-    { icon: PenLine, title: "Write ten", text: "The model writes ten ideas: a title, the first 2 seconds and the beats.",
+    { icon: PenLine, title: `Write ${WORDS[count] ?? count}`, text: `The model writes ${WORDS[count] ?? count} ideas: a title, the first 2 seconds and the beats.`,
       state: !job ? "idle" : write?.status === "done" ? "done" : write?.status === "running" ? "now" : "next" },
     { icon: ShieldCheck, title: "Check", text: "Each idea is matched with the videos and ideas made before. One too close is written again, so only new ones reach you.",
       state: !job ? "idle" : check?.status === "done" ? "done" : check?.status === "running" ? "now" : "next" },
@@ -189,13 +192,15 @@ export function Ideas() {
   const name = usable.find((g) => g.slug === chosen)?.profile?.name ?? chosen;
   const [format, setFormat] = useState<"short_30" | "short_60" | "long">("short_60");
   const [trends, setTrends] = useState("");
+  const [count, setCount] = useState<number>(() => { const n = Number(localStorage.getItem("beera.ideas.count")); return (COUNTS as readonly number[]).includes(n) ? n : 4; });
+  const pickCount = (n: number) => { localStorage.setItem("beera.ideas.count", String(n)); setCount(n); };
   const [filter, setFilter] = useState<Filter>("new");
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=1000") });
   const writing = (jobs.data ?? []).find((j) => j.kind === "ideas" && j.game_slug === chosen && (j.status === "running" || j.status === "queued"));
   const ideas = useQuery({ queryKey: ["ideas", chosen], enabled: !!chosen, refetchInterval: writing ? 5000 : false,
     queryFn: () => api<IdeaRecord[]>("GET", `/api/ideas?game=${chosen}&limit=200`) });
   const start = useMutation({
-    mutationFn: () => api<Job>("POST", "/api/jobs", { game: chosen, kind: "ideas", format, title: `10 ideas for ${chosen}`, options: { trends, count: 10 } }),
+    mutationFn: () => api<Job>("POST", "/api/jobs", { game: chosen, kind: "ideas", format, title: `${count} ideas for ${chosen}`, options: { trends, count } }),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["jobs"] }); setFilter("new"); },
   });
   const all = ideas.data ?? [];
@@ -203,7 +208,7 @@ export function Ideas() {
   const n = (f: Filter) => all.filter(IN[f]).length;
   const tabs = [["new", `New · ${n("new")}`], ["similar", `Too similar · ${n("similar")}`], ["made", `Made · ${n("made")}`], ["turned", `Turned down · ${n("turned")}`], ["all", `All · ${all.length}`]] as const;
   const empty: Record<Filter, string> = {
-    new: writing ? "I'm writing new ideas now. They appear here as soon as they pass the check." : all.length ? "No new ideas waiting. Press Write 10 ideas and I'll think of more." : "No ideas yet for this game. Press Write 10 ideas and I'll think of ten.",
+    new: writing ? "I'm writing new ideas now. They appear here as soon as they pass the check." : all.length ? `No new ideas waiting. Press Write ${count} ideas and I'll think of more.` : `No ideas yet for this game. Press Write ${count} ideas and I'll think of ${WORDS[count]}.`,
     similar: "No idea was too close to earlier work.", made: "No video made from an idea yet.", turned: "You haven't turned any idea down.", all: "No ideas yet.",
   };
   return (
@@ -212,13 +217,13 @@ export function Ideas() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="write-title" className="m-0 font-display text-[clamp(21px,2.6vw,28px)] font-extrabold tracking-[-0.02em]">
-              {writing ? <>Thinking of <span className="text-brand">new ideas</span> now</> : <>Let me think of <span className="text-brand">ten new ideas</span></>}
+              {writing ? <>Thinking of <span className="text-brand">new ideas</span> now</> : <>Let me think of <span className="text-brand">{WORDS[count]} new ideas</span></>}
             </h2>
             <p className="mt-1.5 mb-0 text-[14px] text-muted">{writing ? "Watch the steps below. On this PC it takes a few minutes; you can leave this screen." : "This is how every idea is made, in three steps."}</p>
           </div>
           {writing && <Button size="sm" variant="quiet" onClick={() => { sessionStorage.setItem("beera.focus", writing.id); location.hash = "jobs"; }}>See its log</Button>}
         </div>
-        <Flow job={writing} />
+        <Flow job={writing} count={Number(writing?.title.match(/^(\d+) ideas/)?.[1] ?? count)} />
         <div className="flex flex-wrap items-end gap-4 border-t border-line pt-5">
           <Field label="Game" className="min-w-0 flex-[1_1_180px]">
             <Select value={chosen} onChange={(e) => setGame(e.target.value)}>{usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}</Select>
@@ -227,11 +232,16 @@ export function Ideas() {
             <span className="text-[12.5px] text-muted">Length</span>
             <Tabs className="flex-wrap rounded-[22px]" label="Length" value={format} onChange={setFormat} options={[["short_30", "Short · 30 s"], ["short_60", "Short · 60 s"], ["long", "Long · 5-10 min"]] as const} />
           </div>
+          <div className="flex min-w-0 max-w-full flex-col gap-1.5">
+            <span className="text-[12.5px] text-muted">How many</span>
+            <Tabs className="flex-wrap rounded-[22px]" label="How many ideas" value={String(count)} onChange={(k) => pickCount(Number(k))}
+              options={COUNTS.map((n) => [String(n), String(n), n <= 4 ? "Quick: a few minutes on this PC" : n >= 8 ? "Slow on a PC without a graphics card" : "About 10 minutes on this PC"] as const)} />
+          </div>
           <Field label="Trend notes (optional)" className="min-w-0 flex-[2_1_280px]">
             <Input value={trends} onChange={(e) => setTrends(e.target.value)} placeholder="e.g. people love 'one block' challenges this week" />
           </Field>
           <Button variant="primary" className="h-12 px-6" disabled={start.isPending || !chosen || !!writing} onClick={() => start.mutate()}>
-            <Sparkles size={17} /> {writing ? "Writing..." : "Write 10 ideas"}
+            <Sparkles size={17} /> {writing ? "Writing..." : `Write ${count} ideas`}
           </Button>
         </div>
         <ModelBanner />
