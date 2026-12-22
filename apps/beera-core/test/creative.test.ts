@@ -214,3 +214,30 @@ describe("the model status", () => {
     }
   });
 });
+
+describe("writing checks", () => {
+  it("sends back narration in capitals and cut-off lines", async () => {
+    const { textProblems } = await import("../src/creative.ts");
+    const p = textProblems("", ["ZOMBIE FIGHT AT THE DOOR", "The zombie waits at the window."], { thumb: ["ZOMBIE BREAKING TH"], title: ["DAY 1 IN A", "THE LAST ZOMBIE", "TOP 10"] });
+    expect(p).toHaveLength(2);
+    expect(p[0]).toContain("capitals");
+    expect(p[1]).toContain("cut off");
+  });
+});
+
+describe("honest narration", () => {
+  it("sends back a line that names a mob or a fight the shots don't show", async () => {
+    const { shotListProblems } = await import("../src/creative.ts");
+    const { EXAMPLE_IDEA, Idea } = await import("@beera/shared");
+    const base = Idea.parse(EXAMPLE_IDEA);
+    const idea = { ...base, template: "mc_world" as const, beats: [
+      { ...base.beats[0]!, text: "The zombie fights Steve at the door.", shots: [{ ...base.beats[0]!.shots[0]!, subject: "steve" as const }] },
+      { ...base.beats[0]!, text: "A zombie waits by the window.", shots: [{ ...base.beats[0]!.shots[0]!, subject: "zombie" as const, time: "night" as const }] },
+    ] };
+    const p = shotListProblems(idea, "nope").filter((x) => x.startsWith("beats."));
+    expect(p.some((x) => x.startsWith("beats.0") && x.includes("names a zombie"))).toBe(true);
+    expect(p.some((x) => x.startsWith("beats.0") && x.includes('"fights"'))).toBe(true);
+    expect(p.some((x) => x.startsWith("beats.1"))).toBe(false);
+  });
+});
+

@@ -953,6 +953,21 @@ class Story:
     # ---------------------------------------------------------- the thumbnail and cover
     HERO_VARIANTS = 4
 
+    def hero_before(self, kind, after):
+        """The same camera as the hero picture `after`, just before the first block goes down: the "before"
+        half of a split thumbnail (before | after). Both halves are real moments of the video.
+        None when the story has no clean before (underground, the camera would sit inside the rock)."""
+        if self.site_name != "house":
+            return None
+        first = min((o["t0"] for o in self.ops if o["kind"] == "place"), default=None)
+        if first is None:
+            return None
+        t = max(0.3, first - 0.3)
+        if self.underground(t) or self._hero_blocked(after["pos"], t):
+            return None
+        return dict(after, t=t, player=False, lights=[], fill=None, face=False,
+                    subject=[tuple(after["look"])])
+
     def hero(self, kind, k=0):
         """The picture for the thumbnail (wide) or cover (tall), camera angle k of HERO_VARIANTS.
 

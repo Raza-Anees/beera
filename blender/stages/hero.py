@@ -1,6 +1,9 @@
 """Thumbnail stage, Blender part: the background pictures for the thumbnail (wide) and the cover (tall).
 
-job.json adds:  heroes [{"kind": "wide"|"tall", "res": [w, h], "out": path}], hero_samples
+job.json adds:  heroes [{"kind": "wide"|"tall", "res": [w, h], "out": path, "before": path?}], hero_samples
+
+A hero with "before" also gets that picture, when the story has one (story.hero_before): the same camera at
+an earlier moment of the video, for a split thumbnail (before | after). Both halves are real moments.
 
 A template whose story.hero(kind, k) takes an angle number gives several camera angles. Each one is
 rendered small and quickly, then scored: is the subject in the picture, clear of the words and not
@@ -192,8 +195,19 @@ def run(job):
         build.set_resolution(scene, w, hgt)
         set_samples(samples)
         build.still(scene, override, fps, sh["t"], h["out"])
-        out.append({"kind": kind, "file": pathlib.Path(h["out"]).name, "t": sh["t"], "angle": k, "score": sc,
-                    "light_w": round(light, 1), "exposure": round(ev, 2), "at": at, "face": sh.get("face", False)})
+        entry = {"kind": kind, "file": pathlib.Path(h["out"]).name, "t": sh["t"], "angle": k, "score": sc,
+                 "light_w": round(light, 1), "exposure": round(ev, 2), "at": at, "face": sh.get("face", False)}
+        hb = story.hero_before(kind, sh) if h.get("before") and hasattr(story, "hero_before") else None
+        if hb is not None:
+            build.progress(0.05 + 0.9 * step / steps, f"{kind} picture: the before half")
+            pose(hb, 0.0)
+            build.still(scene, override, fps, hb["t"], h["before"])
+            st = stats(h["before"])
+            if st["bright"] < DARK:                                    # same rule as above: never a muddy half
+                pose(hb, hb.get("fill_w", FILL_W), min(MAX_EXPOSURE, 0.8 * math.log2(DARK / max(st["bright"], 0.02))))
+                build.still(scene, override, fps, hb["t"], h["before"])
+            entry["before"] = {"file": pathlib.Path(h["before"]).name, "t": hb["t"]}
+        out.append(entry)
     build.progress(1.0, "done")
     return {"pictures": out, "tried": tried, "samples": samples, "render": used, "blender": bpy.app.version_string}
 

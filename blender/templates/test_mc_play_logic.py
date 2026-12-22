@@ -133,6 +133,14 @@ for st in (house, mine):
             if h["player"]:
                 assert math.dist(h["pos"], st.player(h["t"])["pos"]) > 1.2
             assert all(len(p) == 3 and w > 0 for p, _, w in h["lights"])
+# the split thumbnail: a "before" of the house, same camera, empty plot, in daylight; none underground
+for k in range(Story.HERO_VARIANTS):
+    after = Story(HOUSE).hero("wide", k)
+    hb = Story(HOUSE).hero_before("wide", after)
+    if hb is not None:
+        assert hb["t"] < after["t"] and hb["pos"] == after["pos"] and not hb["player"], hb
+        assert not any(o["kind"] == "place" and o["t0"] <= hb["t"] for o in Story(HOUSE).ops), "the plot is empty in the before picture"
+assert Story(MINE).hero_before("wide", Story(MINE).hero("wide", 0)) is None
 h = house.hero("wide", 0)
 assert h["face"] and house.mob("zombie", h["t"]) is not None                 # the house thumbnail shows the zombie's face
 inside = house.hero("wide", 1)

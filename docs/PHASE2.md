@@ -59,7 +59,7 @@ Folders are `work/<game>/<job-id>/NN-stage/`. Each has `job.json` (the tool's in
 | # | Stage | Pool | Does | Wraps today (mc-shorts) | Your tool, once found |
 |---|---|---|---|---|---|
 | 1 | script | cpu | Checks the idea; writes `idea.json` and `shot_list.json` | `episodes/*/script.json` by hand | (Claude writes ideas in Phase 4) |
-| 2 | voice | cpu | Kokoro `am_liam` says each beat; faster-whisper checks every word and times it. Misheard lines are said again, slower, once. Fails under 90% heard. Writes `narration.wav`, `voice.json`, `timeline.json` | `scripts/tts.py` + `align.py` → `python/voice.py` | n/a |
+| 2 | voice | cpu | A Kokoro narrator (see Narrator voices below) says each beat; faster-whisper checks every word and times it. Misheard lines are said again, slower, once. Fails under 90% heard. Writes `narration.wav`, `voice.json`, `timeline.json` | `scripts/tts.py` + `align.py` → `python/voice.py` | n/a |
 | 3 | sound | cpu | Music bed and effects made with numpy (no game audio), footsteps where someone walks | `scripts/sound.py` → `python/sound.py` | n/a |
 | 4 | scene | gpu | Builds the world from the shot list and the seed, saves `scene.blend`, renders one small preview per shot | episode `scene.py` → `blender/templates/mc_world.py` | `dress` |
 | 5 | render | gpu | Every frame; resumes after a stop (finished frames are kept, half-written ones are found and redone); joins the frames into `scene.mp4`, checks for black, records seconds per frame in `data/render-times.jsonl` | `blender/render.py` + `render_queue.mjs` → `blender/stages/render.py` | `render_queue` |
@@ -153,3 +153,24 @@ The `test` run (`work/minecraft/20261218-152839-5dcd/final/`) passed all 11 chec
 The file is 43.7 MB.
 
 The voice check had heard "forty" as "40". Numbers now count the same either way.
+
+## Narrator voices
+
+Every video used to have the same narrator, `am_liam`. Now an idea's `voice` is `auto` by default, and the voice stage picks a narrator that suits the idea's mood and that the last two finished videos of the game didn't use, so the channel doesn't sound the same video after video. The choice is repeatable for a job, logged, and saved as `02-voice/voice_choice.json`. To choose one yourself, pick it in the Voice box of the New video form, or set `voice` in the idea.
+
+| Voice | Sounds like | Used for |
+| --- | --- | --- |
+| `am_michael` | American man, warm | warm |
+| `am_puck` | American man, lively | warm |
+| `af_heart` | American woman, warm | warm |
+| `af_bella` | American woman, bright | warm |
+| `bf_emma` | British woman, clear | warm |
+| `bm_fable` | British man, storyteller | warm and tense |
+| `am_fenrir` | American man, deep | tense |
+| `am_onyx` | American man, low and calm | tense |
+| `bm_george` | British man, serious | tense |
+| `af_nicole` | American woman, soft and close | tense |
+| `am_liam` | American man, the first voice | only when chosen |
+
+All are Kokoro-82M voices (Apache-2.0, recorded in each video's licences). British voices (`b…`) use Kokoro's British pronunciation. Each voice file (about 0.5 MB) is downloaded once, the first time it is used. The list is `VOICES` in `packages/shared/src/idea.ts`.
+

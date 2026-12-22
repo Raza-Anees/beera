@@ -8,6 +8,7 @@ import { BadgeCheck, CalendarClock, Clapperboard, Gamepad2, LineChart, Plus, Set
 import type { Job } from "@beera/shared";
 import { api, statusQuery, useLink } from "../lib/api";
 import { Orb, cn } from "../components/ui";
+import { ButterflyScene } from "../components/Scenes";
 
 type Mod = { href: string; label: string; line: string; icon: LucideIcon; badge?: string };
 
@@ -97,6 +98,8 @@ export function Home() {
   const box = useRef<HTMLDivElement>(null), orb = useRef<HTMLDivElement>(null);
   const l1 = useRef<HTMLElement>(null), l2 = useRef<HTMLElement>(null), r1 = useRef<HTMLElement>(null), r2 = useRef<HTMLElement>(null);
   const wingRefs = useMemo(() => [l1, l2, r1, r2], []);
+  const [threeD, setThreeD] = useState(false);                     // the 3D orb and wings draw; the CSS orb steps aside
+  const onScene = useMemo(() => (ok: boolean) => setThreeD(ok), []);
   const busy = jobs.find((j) => j.status === "running") ?? jobs.find((j) => j.status === "queued");
   const stage = busy?.stages.find((s) => s.status === "running") ?? busy?.stages.find((s) => s.status !== "done");
   const doneStages = busy?.stages.filter((s) => s.status === "done").length ?? 0;
@@ -123,6 +126,7 @@ export function Home() {
     <div className="mx-auto flex max-w-[1360px] flex-col gap-8 overflow-x-clip px-4 sm:px-8 pb-10 pt-2">
       <div ref={box} className="butterfly relative grid items-center gap-x-14 gap-y-7">
         {/* the wires from Beera to each wing, and her two antennae, drawn where they really are */}
+        <ButterflyScene box={box} orb={orb} onReady={onScene} />
         <Wires box={box} orb={orb} wings={wingRefs} flowLeft={!!busy} flowRight={waiting > 0} />
 
         <section ref={l1} aria-labelledby="wing-make" className={cn(lobe, pink, "wing-l1 rounded-[160px_28px_36px_28px] bg-[linear-gradient(150deg,rgb(255_77_157/0.16)_0%,rgb(30_16_32/0.92)_55%)] px-7 pb-6 pt-7")}>
@@ -139,10 +143,15 @@ export function Home() {
 
         <div className="core relative z-[1] flex flex-col items-center justify-center gap-5 py-5">
           <div ref={orb} className="relative grid h-[340px] w-[340px] place-items-center">
-            <div aria-hidden="true" className="ambient absolute -inset-10 rounded-full" />
-            <div aria-hidden="true" className="spin absolute inset-0 rounded-full border border-dashed border-accent-soft/45" />
-            <div aria-hidden="true" className="spin-back absolute inset-[30px] rounded-full border border-accent-2/35 border-t-accent border-b-accent-2" />
-            <Orb size={220} className="!shadow-[0_0_60px_rgb(255_77_157/0.65),0_0_140px_rgb(166_107_255/0.35)]" />
+            {!threeD && (
+              <>
+                <div aria-hidden="true" className="ambient absolute -inset-10 rounded-full" />
+                <div aria-hidden="true" className="spin absolute inset-0 rounded-full border border-dashed border-accent-soft/45" />
+                <div aria-hidden="true" className="spin-back absolute inset-[30px] rounded-full border border-accent-2/35 border-t-accent border-b-accent-2" />
+                <Orb size={220} className="!shadow-[0_0_60px_rgb(255_77_157/0.65),0_0_140px_rgb(166_107_255/0.35)]" />
+              </>
+            )}
+            {threeD && <div aria-hidden="true" className="spin absolute inset-2 rounded-full border border-dashed border-accent-soft/25" />}
             <span className="pointer-events-none absolute font-display text-[40px] font-extrabold tracking-[1px] text-white [text-shadow:0_2px_18px_rgb(26_6_18/0.6)]">Beera</span>
           </div>
           <div className="flex flex-col items-center gap-2 text-center">

@@ -4,7 +4,8 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { EXAMPLE_IDEA, GameProfile, type Job, type NewJob, type Stage } from "@beera/shared";
 import { runTool } from "../src/stages/video/proc.ts";
-import { brokenFrames, judgeThumb, parseSignalstats, pickDesign, script, THUMB_DESIGNS } from "../src/stages/video/index.ts";
+import { brokenFrames, judgeThumb, judgeWords, parseSignalstats, pickDesign, pickVoice, script, THUMB_DESIGNS } from "../src/stages/video/index.ts";
+import { VOICES } from "@beera/shared";
 import type { StageContext } from "../src/runner.ts";
 import { tempHome } from "./helpers.ts";
 
@@ -200,7 +201,41 @@ describe("thumbnail design", () => {
 
   it("uses every design over many videos, and the ring only when it knows where the subject is", () => {
     const seen = new Set(Array.from({ length: 60 }, (_, i) => pickDesign(`v${i}`, [], true).design));
-    expect([...seen].sort()).toEqual([...THUMB_DESIGNS].sort());
+    expect([...seen].sort()).toEqual(THUMB_DESIGNS.filter((d) => d !== "split").sort());
     for (let i = 0; i < 40; i++) expect(pickDesign(`v${i}`, [], false).design).not.toBe("ring");
   });
+
+  it("picks the split (before | after) when there is a before picture, but not three times running", () => {
+    for (let i = 0; i < 20; i++) expect(pickDesign(`s${i}`, [], true, true).design).toBe("split");
+    for (let i = 0; i < 20; i++) expect(pickDesign(`s${i}`, [{ design: "classic" }, { design: "split" }], true, true).design).not.toBe("split");
+    for (let i = 0; i < 20; i++) expect(pickDesign(`s${i}`, [], true, false).design).not.toBe("split");
+  });
+
+  it("warns when a thumbnail carries too many words", () => {
+    expect(judgeWords(["BUILT BEFORE", "DARK?"]).ok).toBe(true);
+    expect(judgeWords(["ONE DAY ONE HOUSE", "BEFORE THE ZOMBIES"]).ok).toBe(false);
+    expect(judgeWords([]).detail).toMatch(/^0 words/);
+  });
 });
+
+describe("narrator voice", () => {
+  const moodOf = (id: string) => VOICES.find((v) => v.id === id)!.moods as readonly string[];
+  it("picks a voice that suits the mood, and the same one again for the same job", () => {
+    for (let i = 0; i < 30; i++) {
+      expect(moodOf(pickVoice(`j${i}`, "tense", []))).toContain("tense");
+      expect(moodOf(pickVoice(`j${i}`, "warm", []))).toContain("warm");
+      expect(pickVoice(`j${i}`, "warm", [])).toBe(pickVoice(`j${i}`, "warm", []));
+    }
+  });
+  it("does not use the voices of the last two videos, and uses several over many videos", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const recent = ["am_fenrir", "bm_george"];
+      const v = pickVoice(`k${i}`, "tense", recent);
+      expect(recent).not.toContain(v);
+      seen.add(pickVoice(`k${i}`, "warm", []));
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(4);
+  });
+});
+

@@ -107,7 +107,7 @@ If a block is in the way, the next clear angle is used. A camera inside the play
 
 A picture darker than 30% gets a fill light up and to the left of the camera, like a photographer's key light, and up to 1.6 stops more exposure. At night the house's torches light the room, so a warm light inside the house and one spilling from the window make the window glow: honest, since the torches really are there. The best angle is then rendered full size, 1920×1080 for the thumbnail (it supersamples well) and 1080×1920 for the cover. The small tries are left next to it as `try_wide_0.jpg` and so on.
 
-**3. Design, words and grade.** `Poster.jsx` has five designs, so the channel page doesn't look the same all the way down:
+**3. Design, words and grade.** `Poster.jsx` has six designs, so the channel page doesn't look the same all the way down:
 
 | Design | Looks like |
 | --- | --- |
@@ -116,8 +116,9 @@ A picture darker than 30% gets a fill light up and to the left of the camera, li
 | `giant` | one huge last word that stops before the subject, the rest small above it |
 | `ring` | a ring around the subject (the zombie, the diamonds) and an arrow from the words to it |
 | `frame` | a coloured border, and the words on a dark strip along the bottom |
+| `split` | before and after: the same camera just before the first block goes down, and at the hero moment; BEFORE and AFTER on the halves, an arrow across the seam, no other words |
 
-Each comes in one of five colours: yellow, red, diamond blue, lime or orange. The thumbnail stage picks a design that none of the last few finished videos of the game used, and a colour that the last two didn't. The choice is repeatable for a job and is saved as `thumb_design.json`. The ring is used only when the picture knows where the subject is. To choose one yourself, set the job option `thumb_design`. Every design adds a little contrast and colour, and a soft vignette so the eye goes to the middle.
+Each comes in one of five colours: yellow, red, diamond blue, lime or orange. The thumbnail stage picks a design that none of the last few finished videos of the game used, and a colour that the last two didn't. The choice is repeatable for a job and is saved as `thumb_design.json`. The ring is used only when the picture knows where the subject is. The split is used whenever the story has a clean before (the house; not underground, where the camera would sit inside the rock), unless one of the last two videos used it: it is the look the most-viewed Minecraft thumbnails use most (see below). Both halves are real moments of the video. To choose one yourself, set the job option `thumb_design`. Every design adds a little contrast and colour, and a soft vignette so the eye goes to the middle.
 
 **Checks.** The thumbnail stage measures the final `thumbnail.jpg` with ffmpeg's `signalstats` and writes `thumb_checks.json`:
 
@@ -129,7 +130,24 @@ Each comes in one of five colours: yellow, red, diamond blue, lime or orange. Th
 | Contrast (darkest to brightest tenth) | at least 45% | warning |
 | Colour | at least 12% | warning |
 | Subject in the picture and not hidden | 100% | warning |
+| Words | at most 4 | warning (the split design carries none besides its labels) |
 
 The smoke profile makes small pictures on purpose, so it skips the size check. The stage output also records each angle's score, light and exposure.
 
 For comparison, the first house thumbnail (one fixed angle, the player's hand and crosshair in it) measured 12% brightness, 18% contrast and 5% colour. All three would now warn. The new one measures 37%, 72% and 20%.
+
+### What the most-viewed Minecraft thumbnails do
+
+Looked at on 2026-12-22: YouTube, search "minecraft", the 16 most-viewed gameplay videos (music videos, livestreams and trailers left out; from 4 million to 112 million views). Beera's designs follow from it. Nothing was copied or downloaded: these are the patterns, not anyone's pictures.
+
+| What they do | How many of 16 | In Beera |
+| --- | --- | --- |
+| A split picture: before and after, day 1 and day 100, poor and rich, 2013 and 2026 | 6 | the `split` design |
+| 0 to 3 words, often only a number or a label (DAY 31, POOR / RICH, #1) | 13 | the words check: at most 4 |
+| One big subject, 40 to 60% of the picture | 14 | the angle score (size counts) |
+| A bright red arrow at the odd detail | 2 | the `ring` design |
+| Daylight colours, even for horror | 15 | the brightness and colour checks, the grade |
+| Many of a thing for scale (armies, crowds) | 3 | not yet: needs a story with many mobs |
+
+Faces of real people are on 6 of the 16; Beera has no presenter, so the Minecraft faces (the zombie at the window) take their place.
+

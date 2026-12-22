@@ -9,6 +9,24 @@ export const ACTIONS = ["idle", "walk", "run", "hop", "wave", "look"] as const;
 export const TIMES = ["dawn", "day", "sunset", "night"] as const;
 export const WEATHER = ["clear", "rain"] as const;
 export const MOODS = ["warm", "tense"] as const;
+
+/**
+ * The narrator voices (Kokoro, Apache-2.0; a: American, b: British). "auto" lets the voice stage pick one that
+ * suits the mood and that the last two videos of the game did not use, so the channel doesn't sound the same.
+ */
+export const VOICES = [
+  { id: "am_michael", name: "Michael", who: "American man, warm", moods: ["warm"] },
+  { id: "am_puck", name: "Puck", who: "American man, lively", moods: ["warm"] },
+  { id: "af_heart", name: "Heart", who: "American woman, warm", moods: ["warm"] },
+  { id: "af_bella", name: "Bella", who: "American woman, bright", moods: ["warm"] },
+  { id: "bm_fable", name: "Fable", who: "British man, storyteller", moods: ["warm", "tense"] },
+  { id: "bf_emma", name: "Emma", who: "British woman, clear", moods: ["warm"] },
+  { id: "am_fenrir", name: "Fenrir", who: "American man, deep", moods: ["tense"] },
+  { id: "am_onyx", name: "Onyx", who: "American man, low and calm", moods: ["tense"] },
+  { id: "bm_george", name: "George", who: "British man, serious", moods: ["tense"] },
+  { id: "af_nicole", name: "Nicole", who: "American woman, soft and close", moods: ["tense"] },
+  { id: "am_liam", name: "Liam", who: "American man, the first voice", moods: [] },
+] as const;
 export const LOOKS = ["none", "vivid", "warm", "cool", "night"] as const;
 export const SFX = ["place", "thud", "step", "hop", "leaf", "plop", "bubble", "grow", "glass", "flame", "tick", "tock",
   "count", "blink", "whoosh", "rain", "sizzle", "riser", "splash", "groan", "sting", "safe", "sunrise", "chime"] as const;
@@ -62,7 +80,7 @@ export const Idea = z.object({
   site: z.enum(SITES).default("house"),       // mc_play only: where the playing happens
   title: z.array(line(18)).min(1).max(3),
   subtitle: z.string().trim().max(44).default(""),
-  voice: z.string().trim().min(2).default("am_liam"),
+  voice: z.string().trim().min(2).default("auto"),     // "auto" or a VOICES id
   voice_speed: z.number().min(0.7).max(1.3).default(1.0),
   mood: z.enum(MOODS).default("warm"),
   look: z.enum(LOOKS).default("vivid"),

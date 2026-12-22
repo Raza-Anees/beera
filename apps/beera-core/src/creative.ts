@@ -249,8 +249,28 @@ export function kindRules(kind: (typeof KINDS)[number], site?: (typeof SITES)[nu
 }
 
 /** Rules for a shot list that the schema can't express (the same ones the script stage enforces). */
-export function shotListProblems(idea: Idea, format: string, want?: { kind: (typeof KINDS)[number]; site?: (typeof SITES)[number] }) {
+// short words a title line may end on; any other word of one or two letters means the line was cut off
+const SHORT_WORDS = new Set(["a", "i", "of", "to", "in", "on", "at", "up", "me", "my", "it", "is", "we", "no", "go", "so", "or", "by", "an", "be", "do", "he", "us", "ok", "vs", "tv", "xp", "hp"]);
+
+/**
+ * Writing that a small model gets wrong: narration in capitals (it reads like a label, and the voice shouts it)
+ * and a title or thumbnail line cut off in the middle of a word to fit its length.
+ */
+export function textProblems(where: string, narration: string[], lines: Record<string, string[]>) {
   const p: string[] = [];
+  narration.forEach((t, i) => {
+    const letters = t.replace(/[^a-z]/gi, "");
+    if (letters.length >= 6 && letters === letters.toUpperCase()) p.push(`${where}beats.${i}.text "${t}" is in capitals: write it as a normal spoken sentence (capitals only at the start and for names).`);
+  });
+  for (const [k, xs] of Object.entries(lines)) xs.forEach((t, i) => {
+    const last = t.trim().split(/\s+/).at(-1)?.replace(/[^a-z0-9]/gi, "").toLowerCase() ?? "";
+    if (last.length > 0 && last.length <= 2 && !/^\d+$/.test(last) && !SHORT_WORDS.has(last)) p.push(`${where}${k}.${i} "${t}" looks cut off: write a whole line that fits, with shorter words.`);
+  });
+  return p;
+}
+
+export function shotListProblems(idea: Idea, format: string, want?: { kind: (typeof KINDS)[number]; site?: (typeof SITES)[number] }) {
+  const p: string[] = textProblems("", idea.beats.map((b) => b.text), { title: idea.title, thumb: idea.thumb, end_card: idea.end_card });
   if (want) {
     const isPlay = idea.template === "mc_play";
     if (want.kind === "gameplay" && !isPlay) p.push('The idea is gameplay: set "template": "mc_play".');
@@ -271,6 +291,17 @@ export function shotListProblems(idea: Idea, format: string, want?: { kind: (typ
     if (words < least) p.push(`The narration has ${words} words; a ${f} video needs at least ${least}. Add ${least - words} words.`);
     if (idea.beats.length > BEAT_LIMIT[f]) p.push(`${idea.beats.length} beats is too many: at most ${BEAT_LIMIT[f]}.`);
   }
+  // honest footage: what the narrator names must be on screen in that beat (story videos; gameplay has its own script)
+  if (idea.template === "mc_world") idea.beats.forEach((b, i) => {
+    const said = b.text.toLowerCase();
+    for (const mob of ["zombie", "creeper"] as const) {
+      if (new RegExp(`\\b${mob}s?\\b`).test(said) && !b.shots.some((s) => s.subject === mob)) {
+        p.push(`beats.${i}: the narration names a ${mob} but no shot of this beat shows one; show it (subject "${mob}", at sunset or night) or don't name it.`);
+      }
+    }
+    const cant = said.match(/\b(fights?|fighting|attacks?|attacked|kills?|killed|explodes?|exploded|breaks? (?:through|down|in))\b/);
+    if (cant) p.push(`beats.${i}: "${cant[0]}" can't be shown (the shots can only ${ACTIONS.join(", ")}); say what we really see.`);
+  });
   idea.beats.forEach((b, i) => b.shots.forEach((s, k) => {
     if (s.subject === "zombie" && s.time === "day" && s.weather !== "rain") {
       p.push(`beats.${i}.shots.${k}: zombies burn in daylight in Minecraft; use dawn, sunset, night or rain.`);
@@ -324,6 +355,7 @@ export const ideation: StageFn = async (ctx) => {
         if (d.hook.hook_type !== d.recipe.hook_type) p.push(`ideas.${i}: hook.hook_type and recipe.hook_type must be the same.`);
         if (d.recipe.kind === "gameplay" && !d.recipe.site) p.push(`ideas.${i}: a gameplay idea needs recipe.site (house or mine).`);
         if (d.recipe.kind === "gameplay" && ft?.landscape) p.push(`ideas.${i}: a long video can't be gameplay yet; write a story.`);
+        p.push(...textProblems(`ideas.${i}.`, d.beats.map((b) => b.text), { title_lines: d.title_lines }));
       });
       return p;
     },

@@ -85,3 +85,11 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--color-accent);
 @keyframes beera-spin { to { transform: rotate(360deg); } }
 @keyframes beera-flow { to { stroke-dashoffset: -64; } }
 @media (prefers-reduced-motion: reduce) { .spin, .spin-back, .flow { animation: none; } }
+
+/* Titles in Beera's gradient, and screens that slide in gently when they open */
+.text-brand-grad { background: linear-gradient(100deg, #ffffff 0%, #ffd1e8 35%, #ff8cc6 65%, #c9a0ff 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.page-in { animation: beera-page-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes beera-page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.intro-title { animation: beera-intro-title 4.3s ease both; }
+@keyframes beera-intro-title { 0%, 55% { opacity: 0; transform: translateY(16px); letter-spacing: 0.3em; } 75%, 100% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .page-in, .intro-title { animation: none; } }

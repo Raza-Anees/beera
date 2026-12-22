@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Clapperboard, Plus, Trash2, Braces, RotateCcw } from "lucide-react";
 import {
   ACTIONS, CAMERAS, WORLD_CAMERAS, CAMERA_LABEL, EXAMPLE_IDEA, FORMAT_TIMING, Idea, LOOKS, MOODS, PART_LABEL, SFX, SITE_PARTS,
-  SITES, SUBJECTS, TIMES, WEATHER, maxWords, minWords, wordCount, type IdeaInput, type Job,
+  SITES, SUBJECTS, TIMES, VOICES, WEATHER, maxWords, minWords, wordCount, type IdeaInput, type Job,
 } from "@beera/shared";
 import houseIdea from "../../../../../../scripts/ideas/one-day-house.json";
 import mineIdea from "../../../../../../scripts/ideas/down-to-diamonds.json";
@@ -275,7 +275,10 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
               <Select value={idea.look ?? "vivid"} onChange={(e) => set({ look: e.target.value as never })}><Opts values={LOOKS} /></Select>
             </Field>
             <Field label="Voice">
-              <Input value={idea.voice ?? "am_liam"} onChange={(e) => set({ voice: e.target.value })} />
+              <Select value={idea.voice ?? "auto"} onChange={(e) => set({ voice: e.target.value })}>
+                <option value="auto">Auto: I pick one for the mood</option>
+                {VOICES.map((v) => <option key={v.id} value={v.id}>{v.name}, {v.who}</option>)}
+              </Select>
             </Field>
             <Field label="Speed">
               <Input type="number" step={0.05} min={0.7} max={1.3} value={idea.voice_speed ?? 1} onChange={(e) => set({ voice_speed: Number(e.target.value) })} />

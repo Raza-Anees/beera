@@ -59,7 +59,7 @@ export const NewJob = z.object({
     // Phase 8: made by the daily plan; its GPU stages wait for the night window in Settings
     night: z.boolean().default(false),
     // video jobs: a thumbnail design to use instead of the one Beera picks (classic, sticker, giant, ring, frame)
-    thumb_design: z.enum(["", "classic", "sticker", "giant", "ring", "frame"]).default(""),
+    thumb_design: z.enum(["", "classic", "sticker", "giant", "ring", "frame", "split"]).default(""),
   }).default({ seconds: 40, fail_once: "", profile: "test", break: [], count: 10, notes: "", trends: "", from_idea: "", night: false, thumb_design: "" }),
   // video jobs: the idea, checked against the Idea rules by the script stage
   idea: z.unknown().optional(),

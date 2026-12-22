@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, rmSy
 import os from "node:os";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { Idea, FORMAT_TIMING, BEAT_LIMIT, VideoMetadata, maxWords, minWords, wordCount, slugify, type Fault, type FormatName, type Warning } from "@beera/shared";
+import { Idea, VOICES, FORMAT_TIMING, BEAT_LIMIT, VideoMetadata, maxWords, minWords, wordCount, slugify, type Fault, type FormatName, type Warning } from "@beera/shared";
 import { readFileSync } from "node:fs";
 import { BeeraError } from "../../errors.ts";
 import type { StageContext, StageFn } from "../../runner.ts";
@@ -68,13 +68,41 @@ export const script: StageFn = async (ctx) => {
 };
 
 // ---------------------------------------------------------------- 2. voice and word timing
+/**
+ * The narrator for a video whose idea says "auto": a voice that suits the mood and that the last two videos of
+ * the game did not use. `key` (the job id) makes the choice repeatable.
+ */
+export function pickVoice(key: string, mood: string, recent: string[]) {
+  const fits = VOICES.filter((v) => (v.moods as readonly string[]).includes(mood)).map((v) => v.id as string);
+  const pool = fits.length ? fits : VOICES.map((v) => v.id as string);
+  const fresh = pool.filter((v) => !recent.slice(0, 2).includes(v));
+  const list = fresh.length ? fresh : pool;
+  return list[createHash("sha1").update(`voice:${key}`).digest()[0]! % list.length]!;
+}
+
+/** The narrators the last finished videos of this game used, newest first. */
+function recentVoices(ctx: StageContext) {
+  const out: string[] = [];
+  for (const e of ctx.env.creative ? ctx.env.creative.earlierVideos(ctx.job.game_slug, ctx.job.id, 6) : []) {
+    try {
+      const dir = readdirSync(e.folder).find((n) => n.endsWith("-voice"));
+      const f = dir ? path.join(e.folder, dir, "voice_choice.json") : "";
+      if (f && existsSync(f)) out.push(String((readJson(f) as { voice?: string }).voice ?? ""));
+    } catch { /* an earlier video's folder may be gone */ }
+  }
+  return out;
+}
+
 export const voice: StageFn = async (ctx) => {
   const { dir: sdir, out: sout } = prev(ctx, "script");
   const idea = Idea.parse(readJson(path.join(sdir, "idea.json")));
   const ft = FORMAT_TIMING[ctx.job.format]!;
+  const narrator = idea.voice === "auto" ? pickVoice(ctx.job.id, idea.mood, recentVoices(ctx)) : idea.voice;
+  writeJson(path.join(ctx.dir, "voice_choice.json"), { voice: narrator, asked: idea.voice, mood: idea.mood });
+  ctx.log(`narrator ${narrator}${idea.voice === "auto" ? ` (picked for a ${idea.mood} video)` : ""}`);
   const r = await python(ctx, "voice.py", {
     beats: idea.beats.map((b) => ({ text: b.text, label: b.label ?? null })),
-    voice: idea.voice, speed: idea.voice_speed, duration: ft.duration, lead: ft.lead, tail: ft.tail,
+    voice: narrator, speed: idea.voice_speed, duration: ft.duration, lead: ft.lead, tail: ft.tail,
     whisper: { model: "small.en", hint: sout.whisper_hint }, min_match: 0.9,
   }, [0, 0.95]);
   const v = readJson(need(path.join(ctx.dir, "voice.json"), "voice.json")) as VoiceResult;
@@ -87,10 +115,10 @@ export const voice: StageFn = async (ctx) => {
   }
   writeJson(path.join(ctx.dir, "timeline.json"), tl);
   ctx.log(`video length ${tl.durationSeconds}s, ${tl.shots.length} shots, ${tl.events.length} sound cues, end card at ${tl.endCardAt}s`);
-  return { narration: "narration.wav", timeline: "timeline.json", match: r.match, duration: tl.durationSeconds, shots: tl.shots.length,
+  return { narration: "narration.wav", timeline: "timeline.json", voice: narrator, match: r.match, duration: tl.durationSeconds, shots: tl.shots.length,
     manifest: manifestPart({
       tools: { kokoro: r.versions.kokoro, faster_whisper: r.versions.faster_whisper, whisper_model: r.versions.whisper_model },
-      licences: [{ asset: `voice ${idea.voice}`, source: "Kokoro-82M (hexgrad, Hugging Face)", licence: "Apache-2.0", kind: "voice" }],
+      licences: [{ asset: `voice ${narrator}`, source: "Kokoro-82M (hexgrad, Hugging Face)", licence: "Apache-2.0", kind: "voice" }],
       files: ["02-voice/narration.wav", "02-voice/voice.json", "02-voice/timeline.json"],
     }) };
 };
@@ -401,17 +429,33 @@ async function thumbChecks(ctx: StageContext, b: { pictures?: { kind: string; an
   return checks;
 }
 
+/** Few words: a thumbnail is read in a second on a phone. The split design shows only its two labels. */
+export function judgeWords(lines: string[]) {
+  const n = lines.join(" ").split(/\s+/).filter(Boolean).length;
+  return { id: "thumb_words", name: "Thumbnail has few words", ok: n <= THUMB_MAX_WORDS,
+    detail: `${n} word${n === 1 ? "" : "s"} (at most ${THUMB_MAX_WORDS}; the most-viewed use 0 to 3)` };
+}
+
 /** Thumbnail designs (remotion/src/Poster.jsx) and their colours. */
-export const THUMB_DESIGNS = ["classic", "sticker", "giant", "ring", "frame"] as const;
+export const THUMB_DESIGNS = ["classic", "sticker", "giant", "ring", "frame", "split"] as const;
+/** Most words a thumbnail should carry: the most-viewed Minecraft thumbnails use 0 to 3 (docs/GAMEPLAY.md). */
+export const THUMB_MAX_WORDS = 4;
 export const THUMB_ACCENTS = ["yellow", "red", "diamond", "lime", "orange"] as const;
 
 /**
  * A design and colour for this video: not one the last videos used, so the channel page doesn't look the same
- * all the way down. `key` (the job id) makes the choice repeatable. The ring needs to know where the subject is.
+ * all the way down. `key` (the job id) makes the choice repeatable. The ring needs to know where the subject is;
+ * the split (before | after) needs a before picture, and when there is one it is chosen unless one of the last
+ * two videos used it: it is the look the most-viewed Minecraft thumbnails use most.
  */
-export function pickDesign(key: string, recent: { design?: string; accent?: string }[], canRing: boolean) {
+export function pickDesign(key: string, recent: { design?: string; accent?: string }[], canRing: boolean, canSplit = false) {
   const h = createHash("sha1").update(key).digest();
-  const designs = THUMB_DESIGNS.filter((d) => canRing || d !== "ring");
+  const designs = THUMB_DESIGNS.filter((d) => (canRing || d !== "ring") && (canSplit || d !== "split"));
+  if (canSplit && !recent.slice(0, 2).some((r) => r.design === "split")) {
+    const freshA = THUMB_ACCENTS.filter((a) => !recent.slice(0, 2).some((r) => r.accent === a));
+    const al = freshA.length ? freshA : [...THUMB_ACCENTS];
+    return { design: "split", accent: al[h[1]! % al.length]! } as { design: (typeof THUMB_DESIGNS)[number]; accent: (typeof THUMB_ACCENTS)[number] };
+  }
   const freshD = designs.filter((d) => !recent.slice(0, designs.length - 2).some((r) => r.design === d));
   const freshA = THUMB_ACCENTS.filter((a) => !recent.slice(0, 2).some((r) => r.accent === a));
   const dl = freshD.length ? freshD : designs, al = freshA.length ? freshA : [...THUMB_ACCENTS];
@@ -438,23 +482,26 @@ export const thumbnail: StageFn = async (ctx) => {
   const b = await blender(ctx, "hero.py", {
     template: tl.template, timeline: file, render: shapeOf(ctx).render, hero_samples: prof.hero.samples,
     heroes: [
-      { kind: "wide", res: prof.hero.wide, out: path.join(ctx.dir, "thumb_bg.jpg") },
-      { kind: "tall", res: prof.hero.tall, out: path.join(ctx.dir, "cover_bg.jpg") },
+      { kind: "wide", res: prof.hero.wide, out: path.join(ctx.dir, "thumb_bg.jpg"), before: path.join(ctx.dir, "thumb_before.jpg") },
+      { kind: "tall", res: prof.hero.tall, out: path.join(ctx.dir, "cover_bg.jpg"), before: path.join(ctx.dir, "cover_before.jpg") },
     ],
   }, [0, 0.7]);
   const subjectAt = Object.fromEntries((b.pictures ?? []).filter((p: { at?: number[] }) => p.at).map((p: { kind: string; at: number[] }) => [p.kind, p.at]));
   const asked = ctx.input.options?.thumb_design;
-  const pick = pickDesign(ctx.job.id, recentDesigns(ctx), !!subjectAt.wide && !!subjectAt.tall);
-  if (asked) pick.design = asked;
+  const before = (b.pictures ?? []).filter((p: { before?: unknown }) => p.before).length === 2;
+  const pick = pickDesign(ctx.job.id, recentDesigns(ctx), !!subjectAt.wide && !!subjectAt.tall, before);
+  if (asked && (asked !== "split" || before)) pick.design = asked;
   writeJson(path.join(ctx.dir, "thumb_design.json"), pick);
   ctx.log(`design "${pick.design}" in ${pick.accent}`);
   await node(ctx, {
     mode: "stills", public_dir: ctx.dir, timeline: file, safe: ctx.env.settings().safe_zone,
-    files: { thumb_bg: "thumb_bg.jpg", cover_bg: "cover_bg.jpg" }, out: ctx.dir, ...pick, subject_at: subjectAt,
+    files: { thumb_bg: "thumb_bg.jpg", cover_bg: "cover_bg.jpg", ...(before ? { thumb_bg_before: "thumb_before.jpg", cover_bg_before: "cover_before.jpg" } : {}) },
+    out: ctx.dir, ...pick, subject_at: subjectAt,
   }, [0.7, 1]);
   need(path.join(ctx.dir, "thumbnail.jpg"), "thumbnail.jpg");
   need(path.join(ctx.dir, "cover.jpg"), "cover.jpg");
   const checks = await thumbChecks(ctx, b, prof === PROFILES.smoke);
+  checks.push(judgeWords(pick.design === "split" ? [] : tl.thumb ?? []));
   for (const c of checks) ctx.log(`${c.ok ? "PASS" : "WARN"}  ${c.name.padEnd(32)} ${c.detail}`);
   writeJson(path.join(ctx.dir, "thumb_checks.json"), checks);
   return { thumbnail: "thumbnail.jpg", cover: "cover.jpg", hero_t: tl.hero.t, samples: b.samples, pictures: b.pictures, checks, ...pick,

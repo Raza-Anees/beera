@@ -5,6 +5,7 @@ import type { Job } from "@beera/shared";
 import { api, statusQuery, useLink } from "./lib/api";
 import { Button, Orb, cn } from "./components/ui";
 import { Home } from "./views/Home";
+import { AmbientScene, Intro } from "./components/Scenes";
 import { Jobs } from "./views/Jobs";
 import { Approvals } from "./views/Approvals";
 import { Ideas } from "./views/Ideas";
@@ -110,6 +111,7 @@ export function App() {
   const waiting = useQuery({ queryKey: ["reviews", "pending"], queryFn: () => api<Job[]>("GET", "/api/reviews?status=pending"), enabled: link === "online" }).data?.length ?? 0;
   return (
     <div className="flex h-full flex-col lg:flex-row">
+      <Intro />
       <nav aria-label="Main" className="shrink-0 border-[#22121f] bg-[#0f0812] flex items-center gap-1 overflow-x-auto border-b px-3 py-2 lg:w-[232px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-visible lg:border-b-0 lg:border-r lg:px-4 lg:py-6">
         <a href="#home" className="flex shrink-0 items-center gap-3 px-2 no-underline text-ink lg:pb-7">
           <Orb size={38} className="max-lg:!h-8 max-lg:!w-8" />
@@ -144,18 +146,27 @@ export function App() {
       <main className="relative flex-1 min-w-0 min-h-0 flex flex-col">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="ambient absolute -top-64 -right-40 h-[720px] w-[720px] rounded-full" />
+          {view !== "home" && <AmbientScene />}
         </div>
         <header className="relative shrink-0 px-4 sm:px-8 pt-5 sm:pt-7 pb-4 sm:pb-5 flex flex-wrap items-end justify-between gap-4">
           {current.say ? (
-            <div>
-              <h1 className="font-display text-[24px] sm:text-[28px] font-semibold leading-tight tracking-[-0.02em]">{current.label}</h1>
-              <div className="text-[14px] text-muted mt-1">{current.say}</div>
+            <div key={view} className="page-in flex items-center gap-4">
+              {/* like Home: Beera's orb, here with the screen's own icon in it */}
+              <div className="relative grid h-14 w-14 shrink-0 place-items-center">
+                <div aria-hidden="true" className="spin absolute -inset-1.5 rounded-full border border-dashed border-accent-soft/40" />
+                <Orb size={48} className="!shadow-[0_0_26px_rgb(255_77_157/0.55),0_0_60px_rgb(166_107_255/0.25)]" />
+                <current.icon size={20} strokeWidth={2.2} aria-hidden="true" className="absolute text-white drop-shadow-[0_1px_6px_rgb(26_6_18/0.7)]" />
+              </div>
+              <div>
+                <h1 className="font-display text-[24px] sm:text-[30px] font-bold leading-tight tracking-[-0.02em] text-brand-grad">{current.label}</h1>
+                <div className="text-[14px] text-muted mt-1">{current.say}</div>
+              </div>
             </div>
           ) : <span />}
           <StatusBar />
         </header>
         <HowItWorks id={current.id} steps={current.steps} />
-        <div key={view} className="relative flex-1 overflow-auto">
+        <div key={view} className="page-in relative flex-1 overflow-auto">
           {view === "home" && <Home />}
           {view === "jobs" && <Jobs />}
           {view === "ideas" && <Ideas />}

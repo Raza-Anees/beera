@@ -6,7 +6,7 @@
 //   mode        "video" | "stills" | "frames"   (frames: single pictures at `at` seconds, for checking)
 //   public_dir  folder the composition reads its files from (staticFile)
 //   timeline    path to timeline.json
-//   files       {video, narration, music, sfx, thumb_bg, cover_bg, preview} names inside public_dir
+//   files       {video, narration, music, sfx, thumb_bg, cover_bg, thumb_bg_before?, cover_bg_before?, preview} names inside public_dir
 //   safe        safe-zone fractions (layout.js)
 //   out         output file (video) or folder (stills / frames)
 //   design, accent, subject_at   stills only: the thumbnail design, its colour, and the subject's place in each picture
@@ -78,7 +78,10 @@ async function main() {
   for (const [id, bg, name, tall] of [["Thumb", "thumb_bg", "thumbnail.jpg", false], ["Cover", "cover_bg", "cover.jpg", true]]) {
     if (!job.files[bg] || !fs.existsSync(path.join(job.public_dir, job.files[bg]))) throw new Error(`${bg} picture is missing`);
     // the design and colour the thumbnail stage picked, and where the subject is in each picture (for the ring)
-    const p = { ...props, tall, design: job.design ?? "classic", accent: job.accent ?? "yellow", at: job.subject_at?.[tall ? "tall" : "wide"] ?? null };
+    // the split design's before half, when the hero stage made one (the same camera, earlier in the video)
+    const before = job.files[`${bg}_before`] && fs.existsSync(path.join(job.public_dir, job.files[`${bg}_before`])) ? job.files[`${bg}_before`] : null;
+    const design = job.design === "split" && !before ? "classic" : job.design ?? "classic";
+    const p = { ...props, tall, design, accent: job.accent ?? "yellow", at: job.subject_at?.[tall ? "tall" : "wide"] ?? null, before };
     const composition = await selectComposition({ serveUrl, id, inputProps: p });
     await renderStill({ composition, serveUrl, inputProps: p, output: path.join(job.out, name), imageFormat: "jpeg", jpegQuality: 92 });
     made.push({ file: name, width: composition.width, height: composition.height });

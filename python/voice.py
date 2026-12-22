@@ -55,12 +55,14 @@ def trim(a, thresh=0.012, pad=0.03):
     return a[lo:hi]
 
 
-def make_pipe():
+def make_pipe(voice="am_liam"):
+    """Kokoro's pipeline for the voice's language: the first letter of its name (a: American, b: British)."""
     from kokoro import KPipeline
+    lang = voice[0] if voice[:1] in ("a", "b") else "a"
     try:
-        return KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
+        return KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M")
     except TypeError:
-        return KPipeline(lang_code="a")
+        return KPipeline(lang_code=lang)
 
 
 def speak(pipe, text, voice, speed):
@@ -177,7 +179,7 @@ def main(job):
     room = duration - lead - tail
 
     progress(0.02, "loading the voice")
-    pipe = make_pipe()
+    pipe = make_pipe(voice)
     speeds = [speed] * len(texts)
     clips = None
     for attempt in range(4):

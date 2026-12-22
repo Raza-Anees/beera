@@ -9,23 +9,49 @@ let tray: Tray | null = null;
 let quitting = false;
 let lastStatus = "Starting...";
 
-// a small round tray icon, drawn here so there is no image file to ship (BGRA pixels)
-function dot(r: number, g: number, b: number) {
-  const size = 32;
+// Beera's icon: her orb (pink to violet, a soft highlight, a glow), drawn here so there is no image file to
+// ship (BGRA pixels). The same orb as the app's: radial-gradient(at 34% 28%, #ffe3f0, #ff6fb0, #ff4d9d, #a13bff, #2a0a3a).
+const STOPS: [number, [number, number, number]][] = [[0, [255, 227, 240]], [0.22, [255, 111, 176]], [0.4, [255, 77, 157]], [0.74, [161, 59, 255]], [1, [42, 10, 58]]];
+function gradient(u: number): [number, number, number] {
+  for (let i = 1; i < STOPS.length; i++) {
+    const [p1, c1] = STOPS[i]!, [p0, c0] = STOPS[i - 1]!;
+    if (u <= p1) { const k = (u - p0) / (p1 - p0); return [0, 1, 2].map((j) => c0[j]! + (c1[j]! - c0[j]!) * k) as [number, number, number]; }
+  }
+  return STOPS[STOPS.length - 1]![1];
+}
+type Look = "ok" | "busy" | "off";
+function orb(size: number, look: Look = "ok") {
   const buf = Buffer.alloc(size * size * 4);
+  const c = (size - 1) / 2, r = size * 0.4, hx = c - r * 0.32 * 1.6, hy = c - r * 0.44 * 1.6;   // highlight at 34% 28%
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const d = Math.hypot(x - 15.5, y - 15.5);
-      const a = Math.max(0, Math.min(1, 14.5 - d));
-      const ring = d > 9.5 && d < 12.5 ? 0.35 : 0;
+      const d = Math.hypot(x - c, y - c);
+      let col: [number, number, number] = [0, 0, 0], alpha = 0;
+      if (d <= r + 1) {
+        const u = Math.min(1, Math.hypot(x - hx, y - hy) / (r * 1.75));
+        col = gradient(u);
+        alpha = Math.max(0, Math.min(1, r + 0.5 - d));
+      }
+      // the glow round the orb (pink), or a bright ring when Beera is busy
+      const glow = d > r ? Math.max(0, 1 - (d - r) / (size * 0.1)) ** 2 * (look === "busy" ? 0.95 : 0.55) : 0;
+      const ring = look === "busy" && Math.abs(d - (r + size * 0.06)) < size * 0.025 ? 1 : 0;
+      if (glow > 0 || ring > 0) {
+        const g = Math.max(glow, ring);
+        const gc: [number, number, number] = ring ? [255, 209, 232] : [255, 77, 157];
+        const a = alpha + g * (1 - alpha);
+        col = [0, 1, 2].map((j) => (col[j]! * alpha + gc[j]! * g * (1 - alpha)) / Math.max(a, 1e-6)) as [number, number, number];
+        alpha = a;
+      }
+      if (look === "off") { const grey = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2]; col = [grey * 0.75, grey * 0.75, grey * 0.8]; }
       const i = (y * size + x) * 4;
-      buf[i] = Math.round(b * (1 - ring)); buf[i + 1] = Math.round(g * (1 - ring)); buf[i + 2] = Math.round(r * (1 - ring));
-      buf[i + 3] = Math.round(a * 255);
+      buf[i] = Math.round(col[2]); buf[i + 1] = Math.round(col[1]); buf[i + 2] = Math.round(col[0]); buf[i + 3] = Math.round(alpha * 255);
     }
   }
-  return nativeImage.createFromBitmap(buf, { width: size, height: size }).resize({ width: 16, height: 16 });
+  return nativeImage.createFromBitmap(buf, { width: size, height: size });
 }
-const ICONS = { ok: dot(250, 204, 21), busy: dot(56, 189, 248), off: dot(120, 120, 130) };
+const trayIcon = (look: Look) => orb(64, look).resize({ width: 16, height: 16, quality: "best" });
+const ICONS = { ok: trayIcon("ok"), busy: trayIcon("busy"), off: trayIcon("off") };
+const APP_ICON = orb(256);
 
 function show() {
   if (!win) createWindow();
@@ -35,8 +61,8 @@ function show() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 840, minWidth: 980, minHeight: 640, show: false, title: "Beera",
-    backgroundColor: "#0b0d12", autoHideMenuBar: true,
+    width: 1280, height: 840, minWidth: 400, minHeight: 560, show: false, title: "Beera", icon: APP_ICON,
+    backgroundColor: "#0b0610", autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "../preload/index.js"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.on("ready-to-show", () => { if (!process.env.BEERA_CAPTURE) win?.show(); });
