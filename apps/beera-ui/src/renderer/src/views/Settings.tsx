@@ -100,7 +100,7 @@ function Models({ settings }: { settings: Settings }) {
         {s && <div className="mt-1 text-dim">{s.calls_this_month} model calls this month, ${s.spent_this_month_usd.toFixed(2)} spent.</div>}
       </div>
       <div className="space-y-3">
-        <Field label="Writes ideas and scripts" hint="Free, runs on this PC. qwen2.5:7b fits in 8 GB; qwen2.5:14b writes better on the 6800 XT.">
+        <Field label="Writes ideas and scripts" hint="Free, runs on this PC. qwen3 (8B) fits in 8 GB; qwen3:14b writes better on the 6800 XT.">
           <Input value={m.model} onChange={(e) => setM({ ...m, model: e.target.value })} />
         </Field>
         <Field label="Compares meaning (similarity)">

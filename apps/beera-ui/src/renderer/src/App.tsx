@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Clapperboard, Gamepad2, Settings2, Power, BadgeCheck, Sparkles, LineChart, Wand2, CalendarClock, House } from "lucide-react";
+import { Clapperboard, Gamepad2, Settings2, Power, BadgeCheck, Sparkles, LineChart, Wand2, CalendarClock, House, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import type { Job } from "@beera/shared";
 import { api, statusQuery, useLink } from "./lib/api";
 import { HelpCircle } from "lucide-react";
@@ -110,37 +110,49 @@ export function App() {
   }, []);
 
   const link = useLink((s) => s.state);
+  // the side menu folds to icons on wide screens; remembered between visits
+  const [slim, setSlim] = useState(() => localStorage.getItem("beera.nav") === "slim");
+  const fold = () => { localStorage.setItem("beera.nav", slim ? "wide" : "slim"); setSlim(!slim); };
   const current = VIEWS.find((v) => v.id === view)!;
   const waiting = useQuery({ queryKey: ["reviews", "pending"], queryFn: () => api<Job[]>("GET", "/api/reviews?status=pending"), enabled: link === "online" }).data?.length ?? 0;
   return (
     <div className="flex h-full flex-col lg:flex-row">
       <Intro />
-      <nav aria-label="Main" className="relative shrink-0 border-[#22121f] bg-[#0f0812] flex items-center justify-between gap-0.5 overflow-x-auto border-b px-2 py-1.5 sm:justify-start sm:gap-1 sm:px-3 sm:py-2 lg:w-[232px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-visible lg:border-b-0 lg:border-r lg:px-4 lg:py-6">
-        <a href="#home" className="flex shrink-0 items-center gap-3 px-2 no-underline text-ink max-sm:hidden lg:pb-7">
+      <nav aria-label="Main" className={cn("relative shrink-0 border-[#22121f] bg-[#0f0812] flex items-center justify-between gap-0.5 overflow-x-auto border-b px-2 py-1.5 sm:justify-start sm:gap-1 sm:px-3 sm:py-2 lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-visible lg:border-b-0 lg:border-r lg:py-6 lg:transition-[width] lg:duration-200 motion-reduce:transition-none",
+        slim ? "lg:w-[84px] lg:px-3" : "lg:w-[232px] lg:px-4")}>
+        <div className={cn("flex shrink-0 items-center lg:pb-7", slim ? "lg:flex-col lg:gap-4" : "lg:justify-between")}>
+        <a href="#home" title={slim ? "Beera, home" : undefined} className="flex shrink-0 items-center gap-3 px-2 no-underline text-ink max-sm:hidden lg:px-1">
           <Orb size={38} className="max-lg:!h-8 max-lg:!w-8" />
-          <div className="max-sm:hidden">
+          <div className={cn("max-sm:hidden", slim && "lg:hidden")}>
             <div className="font-display text-[22px] font-bold leading-none tracking-[-0.02em]">Beera</div>
             <div className="text-[12px] text-dim mt-1 max-lg:hidden">your video agent</div>
           </div>
         </a>
+        <button type="button" onClick={fold} aria-label={slim ? "Open the side menu" : "Fold the side menu"} title={slim ? "Open the side menu" : "Fold the side menu"}
+          aria-expanded={!slim} className="hidden lg:grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-xl text-dim transition-colors hover:bg-accent/8 hover:text-ink">
+          {slim ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
+        </div>
         {VIEWS.map((v) => (
           <a
             key={v.id}
             href={`#${v.id}`}
             aria-current={view === v.id ? "page" : undefined}
-            className={cn(
+            title={slim ? v.label : undefined}
+            className={cn(slim && "lg:justify-center lg:!px-0",
               "relative flex shrink-0 items-center gap-2 rounded-2xl px-2 h-10 sm:px-3 sm:h-11 text-[14px] no-underline transition-colors lg:mb-1 lg:gap-3 lg:px-4",
               view === v.id ? "bg-brand-soft text-ink font-semibold shadow-[inset_0_0_0_1px_rgb(255_140_198/0.28)]" : "text-muted hover:text-ink hover:bg-accent/8",
             )}
           >
             <v.icon size={18} className={view === v.id ? "text-accent-soft" : ""} />
-            <span className="max-md:sr-only">{v.label}</span>
-            {v.id === "approve" && waiting > 0 && <span className="max-md:absolute max-md:-right-0.5 max-md:-top-0.5 max-md:h-4 max-md:min-w-4 max-md:text-[9.5px] lg:ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-accent-ink">{waiting}</span>}
+            <span className={cn("max-md:sr-only", slim && "lg:sr-only")}>{v.label}</span>
+            {v.id === "approve" && waiting > 0 && <span className={cn(slim && "lg:absolute lg:right-1 lg:top-0.5 lg:!ml-0 lg:h-[18px] lg:min-w-[18px] lg:text-[10px]", "max-md:absolute max-md:-right-0.5 max-md:-top-0.5 max-md:h-4 max-md:min-w-4 max-md:text-[9.5px] lg:ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-accent-ink")}>{waiting}</span>}
           </a>
         ))}
-        <div className="mt-auto rounded-2xl border border-line bg-panel p-4 items-center gap-3 hidden lg:flex">
+        <div title={slim ? (link === "online" ? "Beera is online" : "Beera is resting") : undefined}
+          className={cn("mt-auto rounded-2xl border border-line bg-panel items-center gap-3 hidden lg:flex", slim ? "justify-center p-3" : "p-4")}>
           <span className={cn("breathe h-3 w-3 shrink-0 rounded-full", link === "online" ? "bg-accent shadow-[0_0_14px_#ff4d9d]" : "bg-bad")} />
-          <div className="text-[12px] leading-snug text-muted">
+          <div className={cn("text-[12px] leading-snug text-muted", slim && "hidden")}>
             <div className="font-semibold text-ink">{link === "online" ? "Beera is online" : link === "connecting" ? "Waking up..." : "Beera is resting"}</div>
             Closing this window keeps me working in the tray.
           </div>
@@ -169,7 +181,7 @@ export function App() {
           <StatusBar />
         </header>
         <div key={view} className="page-in relative flex-1 overflow-auto">
-          <div className={cn(PAGE, "pb-10 pt-1")}>
+          <div className={cn(PAGE, "pb-10 pt-1", view === "home" && "flex min-h-full flex-col justify-center")}>
             <HowItWorks id={current.id} steps={current.steps} />
             {view === "home" && <Home />}
             {view === "jobs" && <Jobs />}

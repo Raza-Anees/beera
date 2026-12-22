@@ -56,7 +56,7 @@ function dustRing(n: number) {
 }
 
 /**
- * Home: the orb sits where `orb` is on the page; the wings spread under the wing cards. The canvas covers `box`.
+ * Home: the orb sits where `orb` is on the page; the wings spread under the wing cards. The canvas covers `box` and a little above and below it.
  * Falls back to nothing (the CSS orb stays) without WebGL.
  */
 export function ButterflyScene({ box, orb, onReady }: { box: RefObject<HTMLElement | null>; orb: RefObject<HTMLElement | null>; onReady?: (ok: boolean) => void }) {
@@ -93,7 +93,8 @@ export function ButterflyScene({ box, orb, onReady }: { box: RefObject<HTMLEleme
           resize: (w, h) => {
             px = unitsPerPixel(camera, DIST, h);
             wingMat.uniforms.uPx!.value = ringMat.uniforms.uPx!.value = renderer.getPixelRatio() * 1.6;
-            const b = box.current?.getBoundingClientRect(), o = orb.current?.getBoundingClientRect();
+            // measured from the canvas, which reaches past the wings' box so the dust is never cut off
+            const b = canvas.current?.getBoundingClientRect(), o = orb.current?.getBoundingClientRect();
             if (!b || !o) return;
             const cx = o.left + o.width / 2 - b.left, cy = o.top + o.height / 2 - b.top;
             root.position.set((cx - w / 2) * px, -(cy - h / 2) * px, 0);
@@ -123,7 +124,8 @@ export function ButterflyScene({ box, orb, onReady }: { box: RefObject<HTMLEleme
     }
     return () => stop?.();
   }, [box, orb, onReady]);
-  return <canvas ref={canvas} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />;
+  // taller than the box, and faded at every edge: the dust thins out instead of stopping at a straight line
+  return <canvas ref={canvas} aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-28 -bottom-20 h-[calc(100%+192px)] w-full [mask-image:radial-gradient(ellipse_50%_50%_at_50%_50%,#000_62%,transparent_100%)]" />;
 }
 
 /** The quiet background of the other screens: slow pink and violet dust, and a soft wave of points far back. */

@@ -96,6 +96,19 @@ export function parseStream(body: string) {
   return { text, input, output };
 }
 
+// models that "think" before answering (qwen3, deepseek-r1...); asked once per model
+const thinkers = new Map<string, Promise<boolean>>();
+/** Whether Ollama says this model thinks first. Unknown counts as no, so older models get no new field. */
+export function thinks(url: string, model: string): Promise<boolean> {
+  const key = `${url} ${model}`;
+  if (!thinkers.has(key)) {
+    thinkers.set(key, fetch(`${url}/api/show`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }), signal: AbortSignal.timeout(5000) })
+      .then(async (r) => r.ok && ((await r.json()) as { capabilities?: string[] }).capabilities?.includes("thinking") === true)
+      .catch(() => { thinkers.delete(key); return false; }));
+  }
+  return thinkers.get(key)!;
+}
+
 export class Ollama implements LlmProvider {
   name = "ollama";
   model: string;
@@ -111,9 +124,12 @@ export class Ollama implements LlmProvider {
 
   async chat(req: LlmRequest): Promise<LlmAnswer> {
     const t0 = Date.now();
+    // thinking first writes a long hidden essay before the answer: on a PC without a usable graphics card that
+    // takes many minutes, and Beera's checks already catch weak answers, so it is turned off
+    const think = (await thinks(this.url, this.model)) ? { think: false } : {};
     // streamed: the answer starts within seconds and arrives a few words at a time, however long the whole takes
     const { r, fail } = await send(`${this.url}/api/chat`, {
-      model: this.model, messages: req.messages, stream: true, format: req.schema ?? undefined,
+      model: this.model, messages: req.messages, stream: true, format: req.schema ?? undefined, ...think,
       options: { temperature: req.temperature ?? 0.8, num_ctx: 16384 }, keep_alive: "10m",
     }, req.signal);
     if (!r.ok) {
