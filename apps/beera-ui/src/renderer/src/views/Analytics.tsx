@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Upload, TrendingDown, Lightbulb, FileText } from "lucide-react";
 import type { Job } from "@beera/shared";
 import { api, ApiError, queryClient } from "../lib/api";
-import { Button, Card, Empty, ErrorBox, Field, Select, SectionTitle, Textarea, cn } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Field, Select, SectionTitle, Textarea, cn, PickItem } from "../components/ui";
 import type { GameEntry } from "./Games";
 
 type Shot = { start: number; end: number; beat: number; camera: string; subject: string; action: string; time: string };
@@ -152,7 +152,7 @@ export function Analytics() {
   const sel = pick || ov.data?.videos[0]?.job || done[0]?.id || "";
   const scoreOf = (id: string) => ov.data?.videos.find((v) => v.job === id);
   return (
-    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1300px] space-y-6">
+    <div className="pb-10 pt-1 space-y-6">
       <div className="flex items-end gap-3">
         <Field label="Game" className="w-56"><Select value={chosen} onChange={(e) => setGame(e.target.value)}>{usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}</Select></Field>
         <div className="pb-2 text-[12.5px] text-muted">Numbers come from YouTube Studio exports for now. Once the accounts are connected (Phase 5) I fetch them myself at 1 h, 24 h, 3 days, 7 days and 28 days.</div>
@@ -164,10 +164,10 @@ export function Analytics() {
           {done.map((j) => {
             const s = scoreOf(j.id);
             return (
-              <button key={j.id} onClick={() => setPick(j.id)} className={cn("w-full rounded-2xl px-3 py-2.5 text-left cursor-pointer", sel === j.id ? "bg-brand-soft shadow-[inset_0_0_0_1px_rgb(255_140_198/0.28)]" : "hover:bg-accent/8")}>
+              <PickItem key={j.id} active={sel === j.id} onClick={() => setPick(j.id)} className="px-3 py-2.5">
                 <div className="text-[13px] font-semibold truncate">{j.title}</div>
                 <div className="text-[11.5px] text-dim">{new Date(j.created_at).toLocaleDateString()} · {s ? (s.score !== null ? sigma(s.score) : "numbers in") : "no numbers"}{s?.drops.length ? ` · ${s.drops.length} drop${s.drops.length > 1 ? "s" : ""}` : ""}</div>
-              </button>
+              </PickItem>
             );
           })}
         </Card>

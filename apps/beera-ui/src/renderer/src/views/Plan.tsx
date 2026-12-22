@@ -82,7 +82,7 @@ function Today({ st }: { st: Status }) {
           {st.waiting_for_night.map((j) => (
             <div key={j.id} className="flex items-center gap-2 py-1 text-[12.5px]">
               <Moon size={13} className="text-soft" /><span className="truncate">{j.title}</span><span className="text-dim">{j.game}, {j.format}, {j.status}</span>
-              <Button size="sm" variant="ghost" className="ml-auto" disabled={now.isPending} onClick={() => now.mutate(j.id)}><Play size={12} /> Render now</Button>
+              <Button size="sm" variant="quiet" className="ml-auto" disabled={now.isPending} onClick={() => now.mutate(j.id)}><Play size={12} /> Render now</Button>
             </div>
           ))}
         </div>
@@ -144,10 +144,10 @@ function Disk({ st }: { st: Status }) {
 
 export function Plan() {
   const q = useQuery({ queryKey: ["plan"], queryFn: () => api<Status>("GET", "/api/plan"), refetchInterval: 30_000 });
-  if (q.error) return <div className="px-4 sm:px-8"><ErrorBox error={(q.error as ApiError).error ?? q.error} /></div>;
-  if (!q.data) return <div className="px-4 sm:px-8 text-dim">Loading...</div>;
+  if (q.error) return <div><ErrorBox error={(q.error as ApiError).error ?? q.error} /></div>;
+  if (!q.data) return <div className="text-dim">Loading...</div>;
   return (
-    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1300px] grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-6 items-start">
+    <div className="pb-10 pt-1 grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-6 items-start">
       <div className="space-y-6"><PlanCard st={q.data} /><Today st={q.data} /></div>
       <Disk st={q.data} />
     </div>

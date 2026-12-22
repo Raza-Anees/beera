@@ -5,7 +5,7 @@ import { PIPELINE, problems, type Job, type Stage } from "@beera/shared";
 import { api, ApiError, fileUrl, queryClient, useLink } from "../lib/api";
 import { NewVideo } from "./NewVideo";
 import type { GameEntry } from "./Games";
-import { Button, Card, Empty, ErrorBox, Field, Input, Select, SectionTitle, StatusBadge, Orb, cn } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Field, Input, Select, SectionTitle, StatusBadge, Tabs, Orb, cn } from "../components/ui";
 
 const SEG = {
   done: "bg-brand", running: "bg-run", queued: "bg-wait", waiting: "bg-wait/50",
@@ -68,21 +68,14 @@ function NewJob({ games }: { games: GameEntry[] }) {
   const [tab, setTab] = useState<"video" | "practice">("video");
   const tabs = [["video", "Make a video from an idea"], ["practice", "Practice job"]] as const;
   return (
-    <Card className="p-6 bg-[linear-gradient(160deg,#1e0d1d_0%,#160c16_55%)] border-[#2e1a2c]">
+    <Card className="p-4 sm:p-6 bg-[linear-gradient(160deg,#1e0d1d_0%,#160c16_55%)] border-[#2e1a2c]">
       <div className="flex flex-wrap items-center gap-4 mb-5">
-        <Orb size={48} />
-        <div className="mr-auto">
+        <Orb size={48} className="max-sm:hidden" />
+        <div className="mr-auto min-w-0">
           <div className="font-display text-[20px] font-semibold">Hi, I'm Beera. <span className="text-brand">What should we make today?</span></div>
           <div className="text-[13px] text-muted mt-0.5">Write the beats, and I'll do the voice, the scene, the render, the edit and the checks.</div>
         </div>
-        <div role="tablist" className="flex rounded-full border border-line bg-bg p-1">
-          {tabs.map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={cn("h-9 rounded-full px-4 text-[13px] cursor-pointer", tab === k ? "bg-brand text-accent-ink font-semibold" : "text-muted hover:text-ink")}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <Tabs label="What to make" value={tab} onChange={setTab} options={tabs} />
       </div>
       {tab === "video" ? <NewVideo games={games} /> : <NewPractice games={games} />}
     </Card>
@@ -105,7 +98,7 @@ function VideoResult({ job }: { job: Job }) {
   return (
     <div className="mt-4 flex flex-wrap gap-4 items-start rounded-3xl bg-bg/50 p-4">
       {play && video.data ? (
-        <video src={video.data} controls autoPlay className="h-[320px] rounded-2xl border border-line-2 bg-black" />
+        <video src={video.data} controls autoPlay className="h-[320px] max-w-full rounded-2xl border border-line-2 bg-black" />
       ) : (
         <button title="Play the final video" onClick={() => setPlay(true)} className="relative">
           <Thumb job={job} rel="final/cover.jpg" className="h-[320px] aspect-[9/16] rounded-2xl border border-line-2 object-cover bg-panel-2 shadow-[0_30px_60px_-30px_rgb(255_77_157/0.6)]" />
@@ -135,27 +128,27 @@ function VideoResult({ job }: { job: Job }) {
 
 function StageStrip({ job, selected, onSelect }: { job: Job; selected: number | null; onSelect: (idx: number) => void }) {
   return (
-    <div className="flex gap-1">
-      {job.stages.map((s) => (
-        <button
-          key={s.id}
-          title={`${s.title}: ${s.status}${s.note ? ` (${s.note})` : ""}`}
-          onClick={() => onSelect(s.idx)}
-          className={cn(
-            "relative h-8 flex-1 overflow-hidden rounded-full bg-chip cursor-pointer outline-offset-2",
-            selected === s.idx && "outline-2 outline-accent-soft",
-          )}
-        >
-          <span
-            className={cn("absolute inset-y-0 left-0 transition-[width] duration-300", SEG[s.status])}
-            style={{ width: s.status === "running" ? `${Math.max(6, s.progress * 100)}%` : s.status === "waiting" ? "0%" : "100%" }}
-          />
-          <span className={cn("relative text-[11px] font-semibold px-2 truncate block leading-8", ["done", "failed"].includes(s.status) || (s.status === "running" && s.progress > 0.5) ? "text-accent-ink" : "text-soft")}>
-            {s.title}
-          </span>
-        </button>
-      ))}
-    </div>
+    <ol aria-label="Stages" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-x-2 gap-y-3 p-0">
+      {job.stages.map((s) => {
+        const fill = s.status === "running" ? Math.max(6, s.progress * 100) : s.status === "waiting" ? 0 : 100;
+        return (
+          <li key={s.id}>
+            <button type="button" onClick={() => onSelect(s.idx)} aria-pressed={selected === s.idx}
+              title={`${s.title}: ${s.status}${s.note ? ` (${s.note})` : ""}. Click for its log.`}
+              className={cn("group w-full cursor-pointer rounded-lg pb-1 text-left outline-offset-2", selected === s.idx && "outline-2 outline-accent-soft")}>
+              <span className="block h-1.5 overflow-hidden rounded-full bg-chip">
+                <span className={cn("block h-full rounded-full transition-[width] duration-300", SEG[s.status], s.status === "running" && "animate-pulse")} style={{ width: `${fill}%` }} />
+              </span>
+              <span className={cn("mt-1.5 flex items-center gap-1.5 text-[11.5px] leading-tight", s.status === "waiting" ? "text-dim" : "text-soft", "group-hover:text-ink")}>
+                <span className="tabular-nums text-dim">{s.idx + 1}</span>
+                <span className="truncate">{s.title}</span>
+                {s.status === "failed" && <span className="text-bad">!</span>}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -225,7 +218,7 @@ function JobCard({ job }: { job: Job }) {
         <span className="ml-auto text-dim text-[12px] tabular-nums">
           {doneCount}/{job.stages.length} stages · {ago(job.created_at)}
         </span>
-        <Button size="sm" variant="ghost" title="Open the job folder" onClick={() => void window.beera?.openPath(job.folder)}>
+        <Button size="sm" variant="quiet" title="Open the job folder" onClick={() => void window.beera?.openPath(job.folder)}>
           <FolderOpen size={14} />
         </Button>
         {["queued", "running"].includes(job.status) && (
@@ -267,7 +260,7 @@ export function Jobs() {
   const games = useQuery({ queryKey: ["games"], queryFn: () => api<GameEntry[]>("GET", "/api/games") });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=50") });
   return (
-    <div className="px-4 sm:px-8 pb-10 pt-1 space-y-6 max-w-[1240px]">
+    <div className="pb-10 pt-1 space-y-6">
       <NewJob games={games.data ?? []} />
       <div>
         <SectionTitle>Recent videos</SectionTitle>

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { GitBranch, FlaskConical, FileText, Check, X, RefreshCw, FolderOpen } from "lucide-react";
 import { api, ApiError, queryClient } from "../lib/api";
-import { Button, Card, Empty, ErrorBox, Input, SectionTitle, cn } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Input, SectionTitle, cn, Tabs } from "../components/ui";
 
 type Check = {
   at: string; tests: { ok: boolean; passed: number; failed: number; tail: string } | null;
@@ -87,7 +87,7 @@ function Item({ p, coder }: { p: Proposal; coder: string }) {
           </div>
           {p.check.tests && !p.check.tests.ok && <pre className="max-h-48 overflow-auto rounded-2xl bg-[#0d070d] p-3 text-[11px] text-muted whitespace-pre-wrap">{p.check.tests.tail}</pre>}
           {p.check.smoke && !p.check.smoke.ok && <pre className="max-h-48 overflow-auto rounded-2xl bg-[#0d070d] p-3 text-[11px] text-muted whitespace-pre-wrap">{p.check.smoke.tail}</pre>}
-          {p.check.diff.files > 0 && <Button size="sm" variant="ghost" onClick={() => setShowDiff(!showDiff)}>{showDiff ? "Hide the diff" : "Show the diff"}</Button>}
+          {p.check.diff.files > 0 && <Button size="sm" variant="quiet" onClick={() => setShowDiff(!showDiff)}>{showDiff ? "Hide the diff" : "Show the diff"}</Button>}
           {showDiff && <Diff id={p.id} />}
         </div>
       )}
@@ -103,7 +103,7 @@ function Item({ p, coder }: { p: Proposal; coder: string }) {
           <>
             <Button variant="primary" size="sm" disabled={act.isPending} onClick={() => act.mutate({ what: "check", body: { smoke } })}><FlaskConical size={14} /> {p.check ? "Check again" : "Check"}</Button>
             <label className="flex items-center gap-1.5 text-[12px] text-muted"><input type="checkbox" checked={smoke} onChange={(e) => setSmoke(e.target.checked)} /> with a smoke video</label>
-            <Button variant="ghost" size="sm" disabled={act.isPending} onClick={() => act.mutate({ what: "close" })}>Close (keeps the branch)</Button>
+            <Button variant="quiet" size="sm" disabled={act.isPending} onClick={() => act.mutate({ what: "close" })}>Close (keeps the branch)</Button>
           </>
         )}
         {p.status === "checking" && <span className="flex items-center gap-2 text-[12.5px] text-muted"><RefreshCw size={13} className="animate-spin" /> Running the tests{smoke ? " and a smoke video" : ""} in its worktree...</span>}
@@ -131,26 +131,21 @@ export function Proposals() {
   const isDaily = report.startsWith("daily-");
   const list = (q.data?.proposals ?? []).filter((p) => p.report === report);
   return (
-    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1100px] space-y-5">
+    <div className="pb-10 pt-1 space-y-5">
       <Card className="p-5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto text-[12.5px] text-muted max-w-[640px]">
             Every morning from 09:00 I write a short note on yesterday, and every Monday I look back at the whole week: quality-check failures, re-runs,
             render times, errors, your rejections and the viewer numbers. Each fix comes with an instruction you can paste to Claude. You approve; I never merge.
           </div>
-          <Button variant="ghost" disabled={note.isPending} onClick={() => note.mutate()}><FileText size={14} /> Yesterday's note</Button>
+          <Button variant="quiet" disabled={note.isPending} onClick={() => note.mutate()}><FileText size={14} /> Yesterday's note</Button>
           <Button variant="secondary" disabled={review.isPending} onClick={() => review.mutate()}><RefreshCw size={14} className={review.isPending ? "animate-spin" : ""} /> Review last week now</Button>
         </div>
         {reports.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1 rounded-full border border-line bg-panel/70 p-1">
-              {reports.map((r) => (
-                <button key={r.report} onClick={() => setPick(r.report)} className={cn("rounded-full px-3 py-1 text-[12px] cursor-pointer", r.report === report ? "bg-brand text-accent-ink font-semibold" : "text-muted hover:text-ink")}>
-                  {r.report.startsWith("daily-") ? `day ${r.report.slice(6, 16)}` : `week of ${r.report.slice(7, 17)} · ${r.n}`}
-                </button>
-              ))}
-            </div>
-            <Button size="sm" variant="ghost" onClick={() => setShowReport(!showReport)}><FileText size={14} /> {showReport ? "Hide the report" : "Read the report"}</Button>
+            <Tabs label="Which report" value={report ?? ""} onChange={setPick}
+              options={reports.map((r) => [r.report, r.report.startsWith("daily-") ? `day ${r.report.slice(6, 16)}` : `week of ${r.report.slice(7, 17)} · ${r.n}`] as const)} />
+            <Button size="sm" variant="quiet" onClick={() => setShowReport(!showReport)}><FileText size={14} /> {showReport ? "Hide the report" : "Read the report"}</Button>
           </div>
         )}
         {showReport && text.data && (

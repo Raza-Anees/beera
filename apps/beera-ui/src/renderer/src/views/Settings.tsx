@@ -162,7 +162,7 @@ export function SettingsView() {
   if (settings.error) return <div className="p-6"><ErrorBox error={(settings.error as ApiError).error} /></div>;
   if (!settings.data) return <div className="p-6 text-dim">Loading...</div>;
   return (
-    <div className="px-4 sm:px-8 pb-10 pt-1 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 max-w-[1300px] items-start">
+    <div className="pb-10 pt-1 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
       <div className="space-y-5">
         <Tools settings={settings.data} />
       </div>

@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Clapperboard, Gamepad2, Settings2, Power, BadgeCheck, Sparkles, LineChart, Wand2, CalendarClock, House } from "lucide-react";
 import type { Job } from "@beera/shared";
 import { api, statusQuery, useLink } from "./lib/api";
-import { Button, Orb, cn } from "./components/ui";
+import { HelpCircle } from "lucide-react";
+import { Button, Orb, PAGE, cn } from "./components/ui";
 import { Home } from "./views/Home";
 import { AmbientScene, Intro } from "./components/Scenes";
 import { Jobs } from "./views/Jobs";
@@ -41,12 +42,13 @@ function HowItWorks({ id, steps }: { id: string; steps: readonly string[] }) {
   const toggle = (h: boolean) => { localStorage.setItem(key, h ? "hidden" : "shown"); setHidden(h); };
   if (!steps.length) return null;
   if (hidden) return (
-    <button onClick={() => toggle(false)} className="relative mx-4 sm:mx-8 mb-3 self-start rounded-full border border-line px-3 py-1.5 text-[12px] text-muted hover:text-ink hover:border-accent/40">
-      How this screen works
-    </button>
+    <div className="-mt-1 mb-2">
+      <Button size="sm" variant="quiet" className="-ml-3.5" onClick={() => toggle(false)}><HelpCircle size={14} /> How this screen works</Button>
+    </div>
   );
   return (
-    <section aria-label="How this screen works" className="relative mx-4 sm:mx-8 mb-5 flex flex-col gap-3 rounded-2xl border border-accent/20 bg-[linear-gradient(120deg,rgb(255_77_157/0.08),rgb(184_102_255/0.05))] p-3.5 md:flex-row md:items-center">
+    <div className="mb-5">
+    <section aria-label="How this screen works" className="flex flex-col gap-3 rounded-2xl border border-accent/20 bg-[linear-gradient(120deg,rgb(255_77_157/0.08),rgb(184_102_255/0.05))] p-3.5 md:flex-row md:items-center">
       <ol className="m-0 grid flex-1 list-none gap-2.5 p-0 md:grid-cols-3">
         {steps.map((t, i) => (
           <li key={i} className="flex items-start gap-2.5 text-[13px] leading-snug text-soft">
@@ -55,8 +57,9 @@ function HowItWorks({ id, steps }: { id: string; steps: readonly string[] }) {
           </li>
         ))}
       </ol>
-      <button onClick={() => toggle(true)} className="self-end shrink-0 rounded-full px-3 py-1.5 text-[12px] text-dim hover:text-ink md:self-center">Got it, hide</button>
+      <Button size="sm" variant="quiet" className="self-end shrink-0 md:self-center" onClick={() => toggle(true)}>Got it, hide</Button>
     </section>
+    </div>
   );
 }
 
@@ -75,7 +78,7 @@ function StatusBar() {
       </span>
       {s && link === "online" && (
         <>
-          <span className={pill} title="Work pools: busy / size">
+          <span className={cn(pill, "max-sm:hidden")} title="Work pools: busy / size">
             {s.pools.map((p, i) => (
               <span key={p.pool}>
                 {i > 0 && <span className="text-dim mr-2">·</span>}
@@ -112,8 +115,8 @@ export function App() {
   return (
     <div className="flex h-full flex-col lg:flex-row">
       <Intro />
-      <nav aria-label="Main" className="shrink-0 border-[#22121f] bg-[#0f0812] flex items-center gap-1 overflow-x-auto border-b px-3 py-2 lg:w-[232px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-visible lg:border-b-0 lg:border-r lg:px-4 lg:py-6">
-        <a href="#home" className="flex shrink-0 items-center gap-3 px-2 no-underline text-ink lg:pb-7">
+      <nav aria-label="Main" className="relative shrink-0 border-[#22121f] bg-[#0f0812] flex items-center justify-between gap-0.5 overflow-x-auto border-b px-2 py-1.5 sm:justify-start sm:gap-1 sm:px-3 sm:py-2 lg:w-[232px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-visible lg:border-b-0 lg:border-r lg:px-4 lg:py-6">
+        <a href="#home" className="flex shrink-0 items-center gap-3 px-2 no-underline text-ink max-sm:hidden lg:pb-7">
           <Orb size={38} className="max-lg:!h-8 max-lg:!w-8" />
           <div className="max-sm:hidden">
             <div className="font-display text-[22px] font-bold leading-none tracking-[-0.02em]">Beera</div>
@@ -126,13 +129,13 @@ export function App() {
             href={`#${v.id}`}
             aria-current={view === v.id ? "page" : undefined}
             className={cn(
-              "flex shrink-0 items-center gap-2 rounded-2xl px-3 h-11 text-[14px] no-underline transition-colors lg:mb-1 lg:gap-3 lg:px-4",
+              "relative flex shrink-0 items-center gap-2 rounded-2xl px-2 h-10 sm:px-3 sm:h-11 text-[14px] no-underline transition-colors lg:mb-1 lg:gap-3 lg:px-4",
               view === v.id ? "bg-brand-soft text-ink font-semibold shadow-[inset_0_0_0_1px_rgb(255_140_198/0.28)]" : "text-muted hover:text-ink hover:bg-accent/8",
             )}
           >
             <v.icon size={18} className={view === v.id ? "text-accent-soft" : ""} />
             <span className="max-md:sr-only">{v.label}</span>
-            {v.id === "approve" && waiting > 0 && <span className="lg:ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-accent-ink">{waiting}</span>}
+            {v.id === "approve" && waiting > 0 && <span className="max-md:absolute max-md:-right-0.5 max-md:-top-0.5 max-md:h-4 max-md:min-w-4 max-md:text-[9.5px] lg:ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-bold text-accent-ink">{waiting}</span>}
           </a>
         ))}
         <div className="mt-auto rounded-2xl border border-line bg-panel p-4 items-center gap-3 hidden lg:flex">
@@ -148,7 +151,7 @@ export function App() {
           <div className="ambient absolute -top-64 -right-40 h-[720px] w-[720px] rounded-full" />
           {view !== "home" && <AmbientScene />}
         </div>
-        <header className="relative shrink-0 px-4 sm:px-8 pt-5 sm:pt-7 pb-4 sm:pb-5 flex flex-wrap items-end justify-between gap-4">
+        <header className={cn(PAGE, "relative shrink-0 pt-5 sm:pt-7 pb-4 sm:pb-5 flex flex-wrap items-end justify-between gap-4")}>
           {current.say ? (
             <div key={view} className="page-in flex items-center gap-4">
               {/* like Home: Beera's orb, here with the screen's own icon in it */}
@@ -165,17 +168,19 @@ export function App() {
           ) : <span />}
           <StatusBar />
         </header>
-        <HowItWorks id={current.id} steps={current.steps} />
         <div key={view} className="page-in relative flex-1 overflow-auto">
-          {view === "home" && <Home />}
-          {view === "jobs" && <Jobs />}
-          {view === "ideas" && <Ideas />}
-        {view === "approve" && <Approvals />}
-          {view === "analytics" && <Analytics />}
-        {view === "plan" && <Plan />}
-        {view === "proposals" && <Proposals />}
-        {view === "games" && <Games />}
-          {view === "settings" && <SettingsView />}
+          <div className={cn(PAGE, "pb-10 pt-1")}>
+            <HowItWorks id={current.id} steps={current.steps} />
+            {view === "home" && <Home />}
+            {view === "jobs" && <Jobs />}
+            {view === "ideas" && <Ideas />}
+            {view === "approve" && <Approvals />}
+            {view === "analytics" && <Analytics />}
+            {view === "plan" && <Plan />}
+            {view === "proposals" && <Proposals />}
+            {view === "games" && <Games />}
+            {view === "settings" && <SettingsView />}
+          </div>
         </div>
       </main>
     </div>

@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Plus, Save, AlertTriangle } from "lucide-react";
 import { FORMATS, GENRES, slugify, type GameProfile } from "@beera/shared";
 import { api, ApiError, queryClient } from "../lib/api";
-import { Button, Card, Empty, ErrorBox, Field, Input, Select, SectionTitle, Textarea, cn } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Field, Input, Select, SectionTitle, Textarea, cn, Tabs, PickItem } from "../components/ui";
 
 export type GameEntry = { slug: string; file: string; profile: GameProfile | null; problems: string[] };
 type GameDetail = GameEntry & { yaml: string };
@@ -62,14 +62,10 @@ function Editor({ slug }: { slug: string }) {
 
   return (
     <Card className="p-0 overflow-hidden">
-      <div className="flex items-center gap-2 border-b border-line px-5 h-16">
-        <span className="font-display text-[16px] font-semibold mr-3 whitespace-nowrap">{p?.name ?? slug}</span>
-        {(["form", "yaml"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={cn("h-9 rounded-full px-4 text-[13px] whitespace-nowrap cursor-pointer", tab === t ? "bg-brand text-accent-ink font-semibold" : "text-muted hover:text-ink hover:bg-panel-2")}>
-            {t === "form" ? "Profile" : "YAML file"}
-          </button>
-        ))}
-        <span className="ml-auto min-w-0 pl-3 text-[11px] text-dim font-mono truncate" title={q.data?.file}>{q.data?.file}</span>
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 sm:px-5 py-3">
+        <span className="font-display text-[16px] font-semibold whitespace-nowrap">{p?.name ?? slug}</span>
+        <Tabs label="Edit as" value={tab} onChange={setTab} options={[["form", "Profile"], ["yaml", "YAML file"]] as const} />
+        <span className="ml-auto min-w-0 max-w-full text-[11px] text-dim font-mono truncate max-sm:hidden" title={q.data?.file}>{q.data?.file}</span>
       </div>
 
       {q.data && q.data.problems.length > 0 && (
@@ -181,18 +177,17 @@ export function Games() {
   const [slug, setSlug] = useState<string | null>(null);
   const current = slug ?? games.data?.[0]?.slug ?? null;
   return (
-    <div className="px-4 sm:px-8 pb-10 pt-1 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-6 max-w-[1300px]">
+    <div className="pb-10 pt-1 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-6">
       <div className="space-y-4">
         <Card className="p-3">
           {(games.data ?? []).map((g) => (
-            <button key={g.slug} onClick={() => setSlug(g.slug)}
-              className={cn("w-full text-left rounded-2xl px-4 py-2.5 cursor-pointer", current === g.slug ? "bg-brand-soft shadow-[inset_0_0_0_1px_rgb(255_140_198/0.28)]" : "hover:bg-panel-2")}>
+            <PickItem key={g.slug} active={current === g.slug} onClick={() => setSlug(g.slug)} className="px-4 py-2.5">
               <div className="text-[13px] font-medium flex items-center gap-2">
                 {g.profile?.name ?? g.slug}
                 {g.problems.length > 0 && <AlertTriangle size={13} className="text-bad" />}
               </div>
               <div className="text-[11px] text-dim">{g.profile ? `${g.profile.genre} · ${g.profile.formats_enabled.length} format(s)` : "has problems"}</div>
-            </button>
+            </PickItem>
           ))}
           {games.data?.length === 0 && <div className="p-3 text-dim text-[13px]">No games yet.</div>}
         </Card>

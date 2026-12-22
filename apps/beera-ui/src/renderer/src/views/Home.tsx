@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import { BadgeCheck, CalendarClock, Clapperboard, Gamepad2, LineChart, Plus, Settings2, Sparkles, Wand2 } from "lucide-react";
 import type { Job } from "@beera/shared";
 import { api, statusQuery, useLink } from "../lib/api";
-import { Orb, cn } from "../components/ui";
+import { Orb, cn, buttonLook } from "../components/ui";
 import { ButterflyScene } from "../components/Scenes";
 
 type Mod = { href: string; label: string; line: string; icon: LucideIcon; badge?: string };
@@ -123,7 +123,7 @@ export function Home() {
   ];
 
   return (
-    <div className="mx-auto flex max-w-[1360px] flex-col gap-8 overflow-x-clip px-4 sm:px-8 pb-10 pt-2">
+    <div className="mx-auto flex max-w-[1360px] flex-col gap-8 overflow-x-clip pt-2">
       <div ref={box} className="butterfly relative grid items-center gap-x-14 gap-y-7">
         {/* the wires from Beera to each wing, and her two antennae, drawn where they really are */}
         <ButterflyScene box={box} orb={orb} onReady={onScene} />
@@ -160,7 +160,7 @@ export function Home() {
               {!online ? "I'm resting. Start the core and I'll get to work." : busy ? "I'm making a video. Want to start another?" : "What should we make today?"}
             </p>
           </div>
-          <a href="#jobs" className="glow inline-flex items-center gap-2.5 rounded-full bg-brand px-6 py-3.5 text-[16px] font-bold text-accent-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-accent-soft">
+          <a href="#jobs" className={buttonLook({ variant: "primary" }, "h-12 px-7 text-[15px]")}>
             <Plus size={18} strokeWidth={2.4} aria-hidden="true" /> Make a video
           </a>
         </div>
@@ -203,7 +203,7 @@ export function Home() {
             ))}
           </div>
         )}
-        <a href="#jobs" className="rounded-full border border-accent/45 px-[18px] py-3 text-[14px] font-semibold text-accent-soft no-underline hover:bg-accent/10">
+        <a href="#jobs" className={buttonLook()}>
           {busy ? "Watch it build" : "See all videos"}
         </a>
       </section>

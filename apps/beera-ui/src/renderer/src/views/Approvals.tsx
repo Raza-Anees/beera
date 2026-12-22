@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, X, Eye, EyeOff, RotateCcw, FolderOpen } from "lucide-react";
 import { problems, type Job, type Settings } from "@beera/shared";
 import { api, ApiError, fileUrl, queryClient } from "../lib/api";
-import { Button, Card, Empty, ErrorBox, SectionTitle, Textarea, cn } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, SectionTitle, Textarea, cn, Tabs, PickItem, buttonLook } from "../components/ui";
 
 type Report = { passed: boolean; file: string; megabytes: number; profile: string;
   checks: { id?: string; name: string; ok: boolean; detail: string; blame?: string | null }[];
@@ -54,7 +54,7 @@ function Player({ job, report }: { job: Job; report: Report }) {
         <Button size="sm" onClick={() => setZones(!zones)} aria-pressed={zones}>
           {zones ? <EyeOff size={14} /> : <Eye size={14} />} {zones ? "Hide" : "Show"} the button zones
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => void window.beera?.openPath(`${job.folder}/final`)}><FolderOpen size={14} /> Final folder</Button>
+        <Button size="sm" variant="quiet" onClick={() => void window.beera?.openPath(`${job.folder}/final`)}><FolderOpen size={14} /> Final folder</Button>
       </div>
     </div>
   );
@@ -160,10 +160,10 @@ function Detail({ job }: { job: Job }) {
             <Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}
               placeholder="What to keep or change next time, e.g. 'the hook is slow: show Gary in the first second'. I read these before writing the next ideas." />
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Button size="lg" variant="primary" disabled={decide.isPending || failed > 0} onClick={() => decide.mutate("approve")}>
+              <Button variant="primary" disabled={decide.isPending || failed > 0} onClick={() => decide.mutate("approve")}>
                 <Check size={17} /> Approve
               </Button>
-              <Button size="lg" variant="danger" disabled={decide.isPending || !notes.trim()} onClick={() => decide.mutate("reject")} title={notes.trim() ? "" : "Write why first"}>
+              <Button variant="danger" disabled={decide.isPending || !notes.trim()} onClick={() => decide.mutate("reject")} title={notes.trim() ? "" : "Write why first"}>
                 <X size={17} /> Reject
               </Button>
               <span className="text-[12px] text-dim">Approving posts nothing. Publishing comes in Phase 5, and it asks you first.</span>
@@ -179,14 +179,14 @@ function Detail({ job }: { job: Job }) {
 function Row({ job, active, onClick }: { job: Job; active: boolean; onClick: () => void }) {
   const cover = useFile(job, "final/cover.jpg");
   return (
-    <button onClick={onClick} className={cn("flex w-full items-center gap-3 rounded-2xl p-2.5 text-left cursor-pointer", active ? "bg-brand-soft shadow-[inset_0_0_0_1px_rgb(255_140_198/0.28)]" : "hover:bg-panel-2")}>
+    <PickItem active={active} onClick={onClick} className="flex items-center gap-3 p-2.5">
       {cover ? <img src={cover} alt="" className="h-16 aspect-[9/16] rounded-lg object-cover bg-panel-2" /> : <div className="h-16 aspect-[9/16] rounded-lg bg-panel-2" />}
       <div className="min-w-0">
         <div className="truncate font-semibold">{job.title}</div>
         <div className="text-[11.5px] text-dim">{job.finished_at ? new Date(job.finished_at).toLocaleString() : ""}</div>
         <span className={cn("mt-1 inline-flex h-5 items-center rounded-full px-2 text-[10.5px] font-semibold", STATUS_PILL[job.review.status])}>{STATUS_WORD[job.review.status]}</span>
       </div>
-    </button>
+    </PickItem>
   );
 }
 
@@ -197,18 +197,11 @@ export function Approvals() {
   const jobs = list.data ?? [];
   const job = jobs.find((j) => j.id === chosen) ?? jobs[0] ?? null;
   return (
-    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1400px]">
-      <div role="tablist" className="mb-5 inline-flex rounded-full border border-line bg-panel p-1">
-        {FILTERS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={filter === k} onClick={() => { setFilter(k); setChosen(null); }}
-            className={cn("h-9 rounded-full px-4 text-[13px] cursor-pointer", filter === k ? "bg-brand text-accent-ink font-semibold" : "text-muted hover:text-ink")}>
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="pb-10 pt-1">
+      <Tabs label="Which videos" className="mb-5" value={filter} onChange={(k) => { setFilter(k); setChosen(null); }} options={FILTERS} />
       {list.error && <ErrorBox error={(list.error as ApiError).error ?? list.error} />}
       {jobs.length === 0 ? (
-        <Empty action={filter === "pending" ? <a href="#jobs" className="rounded-full border border-accent/45 px-4 py-2 text-[13px] font-semibold text-accent-soft no-underline hover:bg-accent/10">Make a video</a> : undefined}>{filter === "pending" ? "Nothing is waiting for you. A video comes here once it is finished and every quality check has passed." : `No ${filter} videos yet.`}</Empty>
+        <Empty action={filter === "pending" ? <a href="#jobs" className={buttonLook()}>Make a video</a> : undefined}>{filter === "pending" ? "Nothing is waiting for you. A video comes here once it is finished and every quality check has passed." : `No ${filter} videos yet.`}</Empty>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-5 items-start">
           <Card className="p-3 space-y-1">{jobs.map((j) => <Row key={j.id} job={j} active={job?.id === j.id} onClick={() => setChosen(j.id)} />)}</Card>

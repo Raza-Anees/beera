@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Sparkles, Check, X, Clapperboard, AlertTriangle } from "lucide-react";
 import type { IdeaRecord, Job, LlmStatus } from "@beera/shared";
 import { api, ApiError, queryClient } from "../lib/api";
-import { Button, Card, Empty, ErrorBox, Field, Input, Select, Textarea, Orb, cn } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Field, Input, Select, Textarea, Orb, cn, Tabs } from "../components/ui";
 import type { GameEntry } from "./Games";
 
 const PILL: Record<string, string> = {
@@ -58,7 +58,7 @@ function IdeaCard({ idea }: { idea: IdeaRecord }) {
       {idea.reasons.length > 0 && (
         <div className="mt-3 space-y-1 text-[12.5px] text-warn">{idea.reasons.map((r, i) => <div key={i}>{r}</div>)}</div>
       )}
-      <button onClick={() => setOpen(!open)} className="mt-3 text-[12.5px] text-accent-soft cursor-pointer">{open ? "Hide" : "Show"} the beats and why it should work</button>
+      <Button size="sm" variant="quiet" className="mt-2 -ml-3.5" onClick={() => setOpen(!open)}>{open ? "Hide" : "Show"} the beats and why it should work</Button>
       {open && (
         <div className="mt-2 space-y-1.5 text-[12.5px]">
           {d.beats.map((b, i) => <div key={i}><span className="text-dim">{i + 1}.</span> {b.text} <span className="text-dim">({b.on_screen})</span></div>)}
@@ -94,7 +94,7 @@ export function Ideas() {
   const all = ideas.data ?? [];
   const list = filter === "open" ? all.filter((i) => i.status === "proposed" || i.status === "duplicate") : all;
   return (
-    <div className="px-4 sm:px-8 pb-10 pt-1 max-w-[1240px] space-y-6">
+    <div className="pb-10 pt-1 space-y-6">
       <Card className="p-6 bg-[linear-gradient(160deg,#1e0d1d_0%,#160c16_55%)]">
         <div className="flex flex-wrap items-center gap-4 mb-5">
           <Orb size={48} />
@@ -107,19 +107,16 @@ export function Ideas() {
           <Field label="Game"><Select value={chosen} onChange={(e) => setGame(e.target.value)}>{usable.map((g) => <option key={g.slug} value={g.slug}>{g.profile!.name}</option>)}</Select></Field>
           <Field label="Format"><Select value={format} onChange={(e) => setFormat(e.target.value)}><option value="short_30">Short, 25-35 s</option><option value="short_60">Short, 45-60 s</option><option value="long">Long, 5-10 min</option></Select></Field>
           <Field label="Trend notes (optional)"><Textarea rows={1} value={trends} onChange={(e) => setTrends(e.target.value)} placeholder="e.g. people love 'one block' challenges this week" /></Field>
-          <Button size="lg" variant="primary" disabled={start.isPending || !chosen} onClick={() => start.mutate()}><Sparkles size={17} /> Write 10 ideas</Button>
+          <Button variant="primary" disabled={start.isPending || !chosen} onClick={() => start.mutate()}><Sparkles size={17} /> Write 10 ideas</Button>
         </div>
         <div className="mt-4"><ModelBanner /></div>
         {start.error && <div className="mt-3"><ErrorBox error={(start.error as ApiError).error ?? start.error} /></div>}
         {start.isSuccess && <div className="mt-3 text-[13px] text-accent-soft">On it. Writing takes a few minutes on this PC; you can watch it on the Videos screen.</div>}
       </Card>
-      <div className="flex items-center gap-1 rounded-full border border-line bg-panel/70 p-1 w-fit">
-        {(["open", "all"] as const).map((f) => (
-          <button key={f} onClick={() => setFilter(f)} className={cn("h-8 rounded-full px-4 text-[13px] cursor-pointer whitespace-nowrap", filter === f ? "bg-brand text-accent-ink font-semibold" : "text-muted hover:text-ink")}>
-            {f === "open" ? `Waiting for you (${all.filter((i) => i.status === "proposed" || i.status === "duplicate").length})` : `All ideas (${all.length})`}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Which ideas" value={filter} onChange={setFilter} options={[
+        ["open", `Waiting for you (${all.filter((i) => i.status === "proposed" || i.status === "duplicate").length})`],
+        ["all", `All ideas (${all.length})`],
+      ] as const} />
       {list.length === 0 ? <Empty>{all.length ? "Every idea has been decided. Write a new batch above." : "No ideas yet for this game. Press the button above and I'll write ten."}</Empty> : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">{list.map((i) => <IdeaCard key={i.id} idea={i} />)}</div>
       )}

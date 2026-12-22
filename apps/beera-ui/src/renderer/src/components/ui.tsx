@@ -7,25 +7,62 @@ import type { StageError } from "@beera/shared";
 
 export const cn = (...v: ClassValue[]) => twMerge(clsx(v));
 
+/*
+ * Beera's buttons: three kinds and two sizes, all pills, nothing else.
+ *   primary   the one main action of an area (pink, glowing): Make, Approve, Write ideas
+ *   secondary everything else (dark, outlined); danger is the same button with red words: Cancel, Send back
+ *   quiet     small extras without a box: Hide, Show more, an icon
+ * Picking one of a few (Story or Gameplay, Waiting or Approved) is <Tabs>, and picking from a side list is <PickItem>.
+ */
 const button = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-xl text-[13px] font-semibold transition-[background,border-color,box-shadow,filter] disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft cursor-pointer whitespace-nowrap",
+  "inline-flex items-center justify-center gap-1.5 rounded-full font-semibold transition-[background,border-color,box-shadow,filter,color] disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-soft cursor-pointer whitespace-nowrap no-underline",
   {
     variants: {
       variant: {
         primary: "bg-brand text-accent-ink font-display glow hover:brightness-110",
         secondary: "bg-panel border border-line-2 text-soft hover:border-accent-soft/50 hover:text-ink",
-        ghost: "hover:bg-accent/10 text-muted hover:text-ink",
-        danger: "border border-warn/45 text-warn bg-warn/5 hover:bg-warn/10",
+        danger: "bg-panel border border-line-2 text-bad hover:border-bad/60 hover:bg-bad/8",
+        quiet: "text-muted hover:text-ink hover:bg-accent/8",
       },
-      size: { sm: "h-8 px-3", md: "h-10 px-4", lg: "h-12 px-6 text-[15px] rounded-2xl" },
+      size: { sm: "h-8 px-3.5 text-[12.5px]", md: "h-10 px-5 text-[13.5px]" },
     },
     defaultVariants: { variant: "secondary", size: "md" },
   },
 );
+export type ButtonLook = VariantProps<typeof button>;
+/** The button look for a link (<a>) that does a button's job. */
+export const buttonLook = (o: ButtonLook = {}, className?: string) => cn(button(o), className);
 
-export function Button({ className, variant, size, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof button>) {
+export function Button({ className, variant, size, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLook) {
   return <button className={cn(button({ variant, size }), className)} {...p} />;
 }
+
+/** Pick one of a few. The chosen one is lit softly, so the pink main button stays the only loud thing. */
+export function Tabs<K extends string>({ value, onChange, options, label, className }: {
+  value: K; onChange: (k: K) => void; label: string; className?: string;
+  options: readonly (readonly [K, ReactNode] | readonly [K, ReactNode, string])[];
+}) {
+  return (
+    <div role="tablist" aria-label={label} className={cn("inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full border border-line bg-bg/70 p-1", className)}>
+      {options.map(([k, text, help]) => (
+        <button key={k} type="button" role="tab" aria-selected={value === k} title={help} onClick={() => onChange(k)}
+          className={cn("h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-full px-4 text-[13px] transition-colors",
+            value === k ? "bg-brand-soft font-semibold text-ink shadow-[inset_0_0_0_1px_rgb(255_140_198/0.35)]" : "text-muted hover:text-ink")}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** One row of a side list (a video, a game): the chosen row is lit the same way as a chosen tab. */
+export function PickItem({ active, className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { active: boolean }) {
+  return <button type="button" aria-current={active || undefined} className={cn("w-full cursor-pointer rounded-2xl text-left transition-colors",
+    active ? "bg-brand-soft shadow-[inset_0_0_0_1px_rgb(255_140_198/0.28)]" : "hover:bg-panel-2", className)} {...p} />;
+}
+
+/** Every screen's width: the whole window up to 1600 px, centred, with the same side margins as the title. */
+export const PAGE = "mx-auto w-full max-w-[1600px] px-4 sm:px-6 xl:px-10";
 
 export function Card({ className, ...p }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("rounded-3xl border border-line bg-panel", className)} {...p} />;

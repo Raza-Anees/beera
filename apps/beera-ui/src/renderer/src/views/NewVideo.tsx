@@ -10,7 +10,7 @@ import houseIdea from "../../../../../../scripts/ideas/one-day-house.json";
 import mineIdea from "../../../../../../scripts/ideas/down-to-diamonds.json";
 import { api, ApiError, queryClient } from "../lib/api";
 import type { GameEntry } from "./Games";
-import { Button, ErrorBox, Field, Input, Select, Textarea, cn } from "../components/ui";
+import { Button, ErrorBox, Field, Input, Select, Tabs, Textarea, cn } from "../components/ui";
 
 type Beat = NonNullable<IdeaInput["beats"]>[number];
 type Shot = NonNullable<Beat["shots"]>[number];
@@ -98,7 +98,7 @@ function ShotRow({ shot, first, site, onChange, onRemove }: { shot: Shot; first:
           <Input value={shot.at ?? ""} placeholder="a word from the line" onChange={(e) => set("at", e.target.value || undefined)} />
         </Field>
       )}
-      {onRemove ? <Button size="sm" variant="ghost" title="Remove this shot" onClick={onRemove}><Trash2 size={13} /></Button> : <span />}
+      {onRemove ? <Button size="sm" variant="quiet" title="Remove this shot" onClick={onRemove}><Trash2 size={13} /></Button> : <span />}
     </div>
   );
 }
@@ -115,7 +115,7 @@ function BeatCard({ i, beat, site, onChange, onRemove, problems }: { i: number; 
         <span className="font-display text-[14px] font-semibold">Beat {i + 1}</span>
         <span className="rounded-full bg-chip px-2.5 py-0.5 text-[11px] text-muted">{beat.text.split(/\s+/).filter(Boolean).length} words</span>
         <span className="ml-auto" />
-        <Button size="sm" variant="ghost" title="Remove this beat" onClick={onRemove}><Trash2 size={13} /></Button>
+        <Button size="sm" variant="quiet" title="Remove this beat" onClick={onRemove}><Trash2 size={13} /></Button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_200px] gap-2">
         <Field label="Narration (what the voice says)">
@@ -131,7 +131,7 @@ function BeatCard({ i, beat, site, onChange, onRemove, problems }: { i: number; 
       ))}
       <div className="flex flex-wrap items-center gap-2">
         {shots.length < 3 && (
-          <Button size="sm" variant="ghost" onClick={() => onChange({ ...beat, shots: [...shots, { ...shots[shots.length - 1], part: undefined, at: "" }] })}>
+          <Button size="sm" variant="quiet" onClick={() => onChange({ ...beat, shots: [...shots, { ...shots[shots.length - 1], part: undefined, at: "" }] })}>
             <Plus size={13} /> Cut to another shot
           </Button>
         )}
@@ -144,7 +144,7 @@ function BeatCard({ i, beat, site, onChange, onRemove, problems }: { i: number; 
           </span>
         ))}
         {sfx.length < 6 && (
-          <Button size="sm" variant="ghost" onClick={() => onChange({ ...beat, sfx: [...sfx, { type: "chime" }] })}>
+          <Button size="sm" variant="quiet" onClick={() => onChange({ ...beat, sfx: [...sfx, { type: "chime" }] })}>
             <Plus size={13} /> Sound effect
           </Button>
         )}
@@ -202,17 +202,9 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-2" role="tablist" aria-label="Kind of video">
-        {([["story", "Story", "Steve in a story the narrator tells"], ["play", "Gameplay", "First person: building, mining, by the game's rules"]] as const).map(([k, name, help]) => {
-          const on = (k === "play") === play;
-          return (
-            <button key={k} role="tab" aria-selected={on} title={help}
-              className={cn("rounded-full border px-4 py-1.5 text-[13px] transition-colors", on ? "border-accent bg-brand text-accent-ink font-semibold" : "border-line-2 text-muted hover:text-text")}
-              onClick={() => { if (!on) choose(k); }}>
-              {name}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center gap-3">
+        <Tabs label="Kind of video" value={play ? "play" : "story"} onChange={(k) => { if ((k === "play") !== play) choose(k); }}
+          options={[["story", "Story", "Steve in a story the narrator tells"], ["play", "Gameplay", "First person: building, mining, by the game's rules"]] as const} />
         {play && (
           <span className="self-center text-[12px] text-dim">
             Parts go in the game's order. If one can't be done in its beat, the scene stage stops and says which beat needs more words.
@@ -256,7 +248,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
             <Button size="sm" variant="primary" onClick={() => {
               try { setIdea(JSON.parse(json)); setJson(null); setJsonError(""); } catch (e) { setJsonError(`Not valid JSON: ${(e as Error).message}`); }
             }}>Use this</Button>
-            <Button size="sm" variant="ghost" onClick={() => { setJson(null); setJsonError(""); }}>Back to the form</Button>
+            <Button size="sm" variant="quiet" onClick={() => { setJson(null); setJsonError(""); }}>Back to the form</Button>
           </div>
         </div>
       ) : (
@@ -292,7 +284,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
                 onRemove={() => set({ beats: beats.filter((_, j) => j !== i) })} />
             ))}
             {beats.length < 16 && (
-              <Button size="sm" variant="ghost" onClick={() => set({ beats: [...beats, { text: "", shots: [{ ...clone(beats[beats.length - 1]?.shots?.[0] ?? {}), part: undefined }] }] })}>
+              <Button size="sm" variant="quiet" onClick={() => set({ beats: [...beats, { text: "", shots: [{ ...clone(beats[beats.length - 1]?.shots?.[0] ?? {}), part: undefined }] }] })}>
                 <Plus size={13} /> Add a beat
               </Button>
             )}
@@ -328,7 +320,7 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
         </div>
       )}
       <div className="flex items-center gap-4 flex-wrap pt-1">
-        <Button size="lg" variant="primary" onClick={() => start.mutate()} disabled={start.isPending || !check.success || tooLong || words < least || !chosen}>
+        <Button variant="primary" onClick={() => start.mutate()} disabled={start.isPending || !check.success || tooLong || words < least || !chosen}>
           <Clapperboard size={17} /> Make the video
         </Button>
         <div className="min-w-0 sm:min-w-[220px]">
@@ -343,8 +335,8 @@ export function NewVideo({ games }: { games: GameEntry[] }) {
           <input type="checkbox" checked={spoil} onChange={(e) => setSpoil(e.target.checked)} /> Test the checks (spoil the first edit)
         </label>
         <span className="ml-auto" />
-        <Button size="sm" variant="ghost" onClick={() => setJson(JSON.stringify(idea, null, 2))}><Braces size={13} /> Edit as JSON</Button>
-        <Button size="sm" variant="ghost" onClick={() => setIdea(clone(play ? PLAY_EXAMPLE[site] : EXAMPLE_IDEA))}><RotateCcw size={13} /> Example idea</Button>
+        <Button size="sm" variant="quiet" onClick={() => setJson(JSON.stringify(idea, null, 2))}><Braces size={13} /> Edit as JSON</Button>
+        <Button size="sm" variant="quiet" onClick={() => setIdea(clone(play ? PLAY_EXAMPLE[site] : EXAMPLE_IDEA))}><RotateCcw size={13} /> Example idea</Button>
       </div>
       {start.error && <ErrorBox error={(start.error as ApiError).error ?? start.error} />}
       {start.isSuccess && <div className="text-[13px] text-accent-soft">On it. The job is in Recent videos below; the render is the long part.</div>}
