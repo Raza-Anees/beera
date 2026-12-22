@@ -183,7 +183,7 @@ describe("an ideas job", () => {
       // the script stage: the model writes the shot list; a zombie in daylight is sent back and fixed
       // a short story is played (mc_play): the writer is told the moments, and sent back for a zombie in daylight
       const bad = structuredClone(EXAMPLE_PLAYED) as any;
-      bad.beats[1].shots[0].time = "day";
+      bad.beats[5].shots[0].time = "day";                       // the zombie at the window (a fight or hurt shot is put at sunset by itself)
       const good = Idea.parse(EXAMPLE_PLAYED);
       const writer = new FakeLlm([JSON.stringify(bad), JSON.stringify(good)]);
       const shot = await shotListFromIdea(ctxFor(video, "script", writer));

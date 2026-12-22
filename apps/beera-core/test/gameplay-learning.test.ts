@@ -73,6 +73,14 @@ describe("the ideas writer", () => {
     expect(fillKind(building, { kind: "story", site: "house" }, "short_60")).not.toHaveProperty("built");
     expect(fillKind({ ...raw, template: "mc_play" }, { kind: "story" }, "long")).toMatchObject({ template: "mc_world" });
     expect(fillKind(raw, { kind: "gameplay", site: "house" }, "short_30")).toMatchObject({ template: "mc_play" });
+    const fight = { beats: [{ text: "a", shots: [{ camera: "first_person", moment: "fight", time: "day" }, { moment: "hurt", subject: "steve", time: "night" }] }] };
+    expect((fillKind(fight, { kind: "story", site: "house" }, "short_60") as any).beats[0].shots).toMatchObject([
+      { subject: "zombie", time: "sunset" }, { subject: "zombie", time: "night" }]);
+    expect(kindRules("story")).toMatch(/A correct example.*"moment":"fight"/s);
+    expect(kindRules("story", "mine")).toMatch(/A correct example.*"site":"mine"/s);
+    const many = structuredClone(EXAMPLE_PLAYED) as any;
+    many.beats[0].shots[0].moment = "eat";                                   // eat twice, and 5 moments
+    expect(shotListProblems(Idea.parse(many), "short_30", { kind: "story", site: "house" }).join(" ")).toMatch(/Use each moment once: "eat"/);
   });
   it("guesses the site of a story that does not say", () => {
     const d = (premise: string) => ({ premise, hook: { visual: "", text: "", hook_type: "pov" }, beats: [] }) as unknown as IdeaDraft;

@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import {
-  ACTIONS, BUILT_PARTS, CAMERAS, KINDS, MOMENTS, MOMENT_LABEL, SITE_PARTS, SITES, WORLD_CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
+  ACTIONS, BUILT_PARTS, CAMERAS, EXAMPLE_PLAYED, KINDS, MOMENTS, MOMENT_LABEL, SITE_PARTS, SITES, WORLD_CAMERAS, FORMAT_TIMING, Idea, IdeaDraft, LOOKS, MOODS, SFX, SUBJECTS, TIMES, VideoMetadata, WEATHER,
   BEAT_LIMIT, maxWords, minWords, wordCount, type FormatName, type GameProfile, type IdeaRecord,
 } from "@beera/shared";
 import type { Db } from "./db.ts";
@@ -248,6 +248,23 @@ export function playedStory(format: string) {
   return !FORMAT_TIMING[format as keyof typeof FORMAT_TIMING]?.landscape;
 }
 
+// a worked example for the small model, which follows an example far better than a list of rules
+const MINE_EXAMPLE = {
+  template: "mc_play", site: "mine",
+  beats: [
+    { text: "One stone pickaxe, that is all I get. Into the hill we go.", shots: [{ camera: "first_person", part: "entrance" }] },
+    { text: "Down the stairs, one block at a time, until the light is gone.", shots: [{ camera: "first_person", part: "stairs" }] },
+    { text: "Coal in the wall. Good, that means torches for the way back.", shots: [{ camera: "first_person", part: "coal" }] },
+    { text: "I'm starving down here, so I eat the bread I brought.", shots: [{ camera: "first_person", moment: "eat" }] },
+    { text: "And there it is. Iron, right in the wall in front of me.", shots: [{ camera: "first_person", part: "iron" }] },
+  ],
+};
+function playedExample(site: (typeof SITES)[number]) {
+  const ex = site === "mine" ? MINE_EXAMPLE : { template: EXAMPLE_PLAYED.template, site: EXAMPLE_PLAYED.site, built: EXAMPLE_PLAYED.built,
+    beats: EXAMPLE_PLAYED.beats.map((b) => ({ text: b.text, shots: b.shots })) };
+  return `A correct example (a different story: copy its form, not its words). Most shots have no moment; each moment is used once:\n${JSON.stringify(ex)}`;
+}
+
 /** The shot-list writer's rules for this idea's kind. */
 export function kindRules(kind: (typeof KINDS)[number], site?: (typeof SITES)[number], format = "short_60") {
   const s = site ?? "house";
@@ -260,7 +277,9 @@ export function kindRules(kind: (typeof KINDS)[number], site?: (typeof SITES)[nu
       : `In the mine the player digs as the story goes: parts in this order, any you need, each once: ${SITE_PARTS.mine.join(", ")}. Only "eat" works in the mine, and no mobs.`,
     "A shot does one thing: a part, a moment, or neither (looking round). Give a moment at least 2 seconds of narration (about 6 words); fight needs about 4 seconds (12 words), hide about 3.",
     "Narration is the player talking, in the present: what he sees, what he fears, what he does. Say only what the shots show: name a zombie only in a beat that shows it; \"I hit it\" only on a fight shot; \"I eat\" only on an eat shot.",
+    "Use 1 to 4 moments in the whole video, each at most once, on the beats where the story needs them; every other shot has no moment.",
     "Most shots use the first_person camera; one or two wide or orbit shots may show the player from outside. No rain. Never write the never-show things.",
+    playedExample(s),
   ].join("\n");
   return [
     `This is a gameplay video: "template": "mc_play", "site": "${s}". The player does the site's parts in this order, each once, as the "part" of a shot: ${SITE_PARTS[s].join(", ")}.`,
@@ -303,6 +322,8 @@ export function shotListProblems(idea: Idea, format: string, want?: { kind: (typ
       if (want.site && idea.site !== want.site) p.push(`The idea is set in the ${want.site}: set "site": "${want.site}".`);
       const moments = idea.beats.flatMap((b) => b.shots.map((x) => x.moment).filter(Boolean));
       if (moments.length === 0) p.push(`A story told by playing needs at least one moment (${MOMENTS.join(", ")}): something has to happen to the player.`);
+      const twice = [...new Set(moments.filter((m, k) => moments.indexOf(m) !== k))];
+      if (twice.length) p.push(`Use each moment once: "${twice.join('", "')}" is used more than once.`);
       const parts = idea.beats.flatMap((b) => b.shots.map((x) => x.part).filter(Boolean));
       if (!idea.built && idea.site === "house" && parts.length === 0) p.push('The house is neither built nor being built: set "built": true, or build it with parts.');
     }
@@ -545,6 +566,12 @@ export function fillKind(raw: unknown, want: { kind: (typeof KINDS)[number]; sit
   const beats = Array.isArray(idea.beats) ? (idea.beats as { shots?: { part?: unknown }[] }[]) : [];
   const builds = beats.some((b) => Array.isArray(b?.shots) && b.shots.some((x) => typeof x?.part === "string" && x.part !== "tree"));
   if (want.kind === "story" && (idea.site ?? "house") === "house" && idea.built === undefined && !builds) idea.built = true;
+  // a fight or a hurt is with a zombie, and zombies are out only at sunset or night
+  idea.beats = beats.map((b) => !b || !Array.isArray(b.shots) ? b : { ...b, shots: b.shots.map((x) => {
+    const sh = x as Record<string, unknown>;
+    if (sh?.moment !== "fight" && sh?.moment !== "hurt") return sh;
+    return { ...sh, subject: "zombie", time: sh.time === "night" ? "night" : "sunset" };
+  }) });
   return idea;
 }
 
