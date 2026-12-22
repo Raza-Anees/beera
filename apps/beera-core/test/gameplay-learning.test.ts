@@ -79,8 +79,12 @@ describe("the ideas writer", () => {
     expect(kindRules("story")).toMatch(/A correct example.*"moment":"fight"/s);
     expect(kindRules("story", "mine")).toMatch(/A correct example.*"site":"mine"/s);
     const many = structuredClone(EXAMPLE_PLAYED) as any;
-    many.beats[0].shots[0].moment = "eat";                                   // eat twice, and 5 moments
-    expect(shotListProblems(Idea.parse(many), "short_30", { kind: "story", site: "house" }).join(" ")).toMatch(/Use each moment once: "eat"/);
+    many.beats[0].shots[0].moment = "eat";                                   // 5 moments: too many
+    expect(shotListProblems(Idea.parse(many), "short_30", { kind: "story", site: "house" }).join(" ")).toMatch(/5 moments is too many/);
+    const twice = structuredClone(EXAMPLE_PLAYED) as any;
+    twice.beats[3] = { text: "Another zombie comes out of the dark and gets me again.",            // hit twice: fine
+      shots: [{ camera: "first_person", subject: "zombie", time: "sunset", moment: "hurt" }] };
+    expect(shotListProblems(Idea.parse(twice), "short_30", { kind: "story", site: "house" }).join(" ")).not.toMatch(/moment/);
   });
   it("puts back a title the model cut off, split into lines that fit", () => {
     expect(wrapLines("THE FIVE MINUTE HOUSE")).toEqual(["THE FIVE MINUTE", "HOUSE"]);

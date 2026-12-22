@@ -262,7 +262,7 @@ const MINE_EXAMPLE = {
 function playedExample(site: (typeof SITES)[number]) {
   const ex = site === "mine" ? MINE_EXAMPLE : { template: EXAMPLE_PLAYED.template, site: EXAMPLE_PLAYED.site, built: EXAMPLE_PLAYED.built,
     beats: EXAMPLE_PLAYED.beats.map((b) => ({ text: b.text, shots: b.shots })) };
-  return `A correct example (a different story: copy its form, not its words). Most shots have no moment; each moment is used once:\n${JSON.stringify(ex)}`;
+  return `A correct example (a different story: copy its form, not its words). Most shots have no moment:\n${JSON.stringify(ex)}`;
 }
 
 /** The shot-list writer's rules for this idea's kind. */
@@ -277,7 +277,7 @@ export function kindRules(kind: (typeof KINDS)[number], site?: (typeof SITES)[nu
       : `In the mine the player digs as the story goes: parts in this order, any you need, each once: ${SITE_PARTS.mine.join(", ")}. Only "eat" works in the mine, and no mobs.`,
     "A shot does one thing: a part, a moment, or neither (looking round). Give a moment at least 2 seconds of narration (about 6 words); fight needs about 4 seconds (12 words), hide about 3.",
     "Narration is the player talking, in the present: what he sees, what he fears, what he does. Say only what the shots show: name a zombie only in a beat that shows it; \"I hit it\" only on a fight shot; \"I eat\" only on an eat shot.",
-    "Use 1 to 4 moments in the whole video, each at most once, on the beats where the story needs them; every other shot has no moment.",
+    "Use 1 to 4 moments in the whole video, each at most twice, on the beats where the story needs them; every other shot has no moment.",
     "Most shots use the first_person camera; one or two wide or orbit shots may show the player from outside. No rain. Never write the never-show things.",
     playedExample(s),
   ].join("\n");
@@ -322,8 +322,9 @@ export function shotListProblems(idea: Idea, format: string, want?: { kind: (typ
       if (want.site && idea.site !== want.site) p.push(`The idea is set in the ${want.site}: set "site": "${want.site}".`);
       const moments = idea.beats.flatMap((b) => b.shots.map((x) => x.moment).filter(Boolean));
       if (moments.length === 0) p.push(`A story told by playing needs at least one moment (${MOMENTS.join(", ")}): something has to happen to the player.`);
-      const twice = [...new Set(moments.filter((m, k) => moments.indexOf(m) !== k))];
-      if (twice.length) p.push(`Use each moment once: "${twice.join('", "')}" is used more than once.`);
+      if (moments.length > 4) p.push(`${moments.length} moments is too many: use 1 to 4, where the story needs them, and leave the other shots without a moment.`);
+      const often = [...new Set(moments.filter((m) => moments.filter((x) => x === m).length > 2))];
+      if (often.length) p.push(`"${often.join('", "')}" is used more than twice: use each moment at most twice.`);
       const parts = idea.beats.flatMap((b) => b.shots.map((x) => x.part).filter(Boolean));
       if (!idea.built && idea.site === "house" && parts.length === 0) p.push('The house is neither built nor being built: set "built": true, or build it with parts.');
     }
