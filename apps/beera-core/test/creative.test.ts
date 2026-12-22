@@ -241,3 +241,29 @@ describe("honest narration", () => {
   });
 });
 
+describe("tidy shot list", () => {
+  it("drops house parts from a story's shots and keeps them for gameplay", async () => {
+    const { tidyShotList } = await import("../src/creative.ts");
+    const story = { template: "mc_world", beats: [{ text: "x", shots: [{ camera: "orbit", part: "walls" }] }] };
+    expect(tidyShotList(story)).toEqual({ template: "mc_world", beats: [{ text: "x", shots: [{ camera: "orbit" }] }] });
+    const play = { template: "mc_play", beats: [{ text: "x", shots: [{ part: "walls" }] }] };
+    expect(tidyShotList(play)).toEqual(play);
+  });
+});
+
+describe("tidy shot list: cut words", () => {
+  it("gives a second shot with no word, or a wrong one, a word from the line", async () => {
+    const { tidyShotList } = await import("../src/creative.ts");
+    const raw = { template: "mc_world", beats: [
+      { text: "Steve runs to the door, and the zombie waits.", shots: [{ camera: "orbit" }, { camera: "push_in" }] },
+      { text: "Night falls fast here.", shots: [{}, { at: "moon" }] },
+      { text: "He waits by the window.", shots: [{}, { at: "window" }] },
+    ] } as const;
+    const out = tidyShotList(raw) as { beats: { shots: { at?: string }[] }[] };
+    expect(out.beats[0]!.shots[1]!.at).toBe("and");   // half of 9 words
+    expect(out.beats[1]!.shots[1]!.at).toBe("fast");
+    expect(out.beats[2]!.shots[1]!.at).toBe("window");
+    expect(out.beats[0]!.shots[0]!.at).toBeUndefined();
+  });
+});
+

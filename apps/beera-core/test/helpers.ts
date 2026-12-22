@@ -1,3 +1,4 @@
+import type { Core } from "../src/core.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,4 +23,12 @@ export function testQueue(leaseMs = 1000) {
     advance: (ms: number) => { t += ms; },
     close: () => { db.$client.close(); home.cleanup(); },
   };
+}
+
+/**
+ * A core whose language model can't be reached, whatever runs on this PC: a test that means "no model" must not
+ * find the real Ollama (port 9 is the discard port, closed on a normal PC).
+ */
+export function noModel(core: Pick<Core, "settings" | "saveSettings">) {
+  core.saveSettings({ llm: { ...core.settings().llm, ollama_url: "http://127.0.0.1:9" } });
 }

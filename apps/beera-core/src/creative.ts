@@ -144,6 +144,7 @@ export type Ask<T> = {
   schema: z.ZodType<T>;
   prompt: string;                       // "ideation@1"
   check?: (value: T) => string[];       // rules the schema can't say; each problem is sent back to the model
+  tidy?: (raw: unknown) => unknown;      // drops fields that can only be a slip (never changes what is said or shown)
   tries?: number;
   temperature?: number;
   job?: string;
@@ -177,7 +178,8 @@ export async function askJson<T>(a: Ask<T>): Promise<{ value: T; tries: number }
     let problems: string[];
     let value: T | undefined;
     try {
-      const r = a.schema.safeParse(parseJsonAnswer(answer.text));
+      const raw = parseJsonAnswer(answer.text);
+      const r = a.schema.safeParse(a.tidy ? a.tidy(raw) : raw);
       if (r.success) {
         value = r.data;
         problems = a.check ? a.check(r.data) : [];
@@ -406,6 +408,33 @@ export const uniqueness: StageFn = async (ctx) => {
 export const IDEAS_STAGES: Record<string, StageFn> = { ideation, uniqueness };
 
 // ---------------------------------------------------------------- stage 3: shot list from an approved idea
+/**
+ * Slips a model makes that don't change what is said or shown, fixed here instead of asking again:
+ * - a story shot list (mc_world) has no house parts (they belong to gameplay), so they are dropped;
+ * - a second shot in a beat must name the narration word it cuts on; when it names none, or a word that isn't
+ *   in the line, the cut goes at an even share of the line's words.
+ */
+export function tidyShotList(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const idea = raw as { template?: unknown; beats?: { text?: unknown; shots?: Record<string, unknown>[] }[] };
+  if (!Array.isArray(idea.beats)) return raw;
+  const play = idea.template === "mc_play";
+  return { ...idea, beats: idea.beats.map((b) => {
+    if (!b || !Array.isArray(b.shots)) return b;
+    const words = typeof b.text === "string" ? b.text.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}'-]/gu, "")).filter(Boolean) : [];
+    const n = b.shots.length;
+    return { ...b, shots: b.shots.map((sh, k) => {
+      if (!sh || typeof sh !== "object") return sh;
+      const out: Record<string, unknown> = { ...sh };
+      if (!play) delete out.part;
+      const at = typeof out.at === "string" ? out.at.trim() : "";
+      const inLine = at && typeof b.text === "string" && b.text.toLowerCase().includes(at.toLowerCase());
+      if (k > 0 && !inLine && words.length > 1) out.at = words[Math.min(words.length - 1, Math.max(1, Math.round((words.length * k) / n)))];
+      return out;
+    }) };
+  }) };
+}
+
 /** The script stage's input for a video job made from an approved idea; written once, then kept. */
 export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   const file = path.join(ctx.dir, "idea_from_model.json");
@@ -439,7 +468,7 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   const { value, tries } = await askJson({
     provider, store, budget: ctx.env.settings().llm.monthly_budget_usd, messages, schema: Idea, prompt: prompt.ref,
     job: ctx.job.id, stage: "script", signal: ctx.signal, log: ctx.log, temperature: 0.4,
-    check: (v) => shotListProblems(v, format, want),
+    check: (v) => shotListProblems(v, format, want), tidy: tidyShotList,
   });
   writeFileSync(file, JSON.stringify({ idea_id: rec.id, prompt: prompt.ref, model: provider.model, tries, idea: value }, null, 2));
   store.decide(rec.id, "used", null, ctx.job.id);

@@ -38,25 +38,62 @@ export type LlmSettings = {
   monthly_budget_usd: number;
 };
 
-async function post<T>(url: string, body: unknown, signal?: AbortSignal, timeoutMs = 15 * 60_000): Promise<T> {
+/**
+ * One request to Ollama. Node's fetch gives up when no answer has started within 5 minutes, and a bigger model
+ * on a processor takes longer than that to write a whole answer, so chat streams (see Ollama.chat) and the
+ * time limit here is our own. A failure after Ollama answered is a dropped answer, not a missing Ollama.
+ */
+async function send(url: string, body: unknown, signal?: AbortSignal, timeoutMs = 15 * 60_000) {
   const t = AbortSignal.timeout(timeoutMs);
   const both = signal ? AbortSignal.any([signal, t]) : t;
+  const fail = (e: unknown, started: boolean): never => {
+    if (signal?.aborted) throw signal.reason;
+    if (t.aborted) throw new BeeraError("timeout", `The model took longer than ${Math.round(timeoutMs / 60000)} minutes to answer.`);
+    if (started) throw new BeeraError("tool_failed", `Ollama stopped in the middle of its answer: ${(e as Error).message}`);
+    throw new BeeraError("tool_missing", `Could not reach Ollama at ${new URL(url).origin}: ${(e as Error).message}`,
+      { hint: "Install Ollama from ollama.com and start it, or set its address in Settings > Models, then retry." });
+  };
   let r: Response;
   try {
     r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: both });
   } catch (e) {
-    if (signal?.aborted) throw signal.reason;
-    if (t.aborted) throw new BeeraError("timeout", `The model took longer than ${Math.round(timeoutMs / 60000)} minutes to answer.`);
-    throw new BeeraError("tool_missing", `Could not reach Ollama at ${new URL(url).origin}: ${(e as Error).message}`,
-      { hint: "Install Ollama from ollama.com and start it, or set its address in Settings > Models, then retry." });
+    return fail(e, false);
   }
-  const text = await r.text();
+  return { r, fail: (e: unknown) => fail(e, true) };
+}
+
+async function post<T>(url: string, body: unknown, signal?: AbortSignal, timeoutMs = 15 * 60_000): Promise<T> {
+  const { r, fail } = await send(url, body, signal, timeoutMs);
+  let text = "";
+  try { text = await r.text(); } catch (e) { fail(e); }
   if (!r.ok) {
     const missing = r.status === 404 && /not found|pull/i.test(text);
     throw new BeeraError(missing ? "tool_missing" : "tool_failed", `Ollama answered ${r.status}: ${text.slice(0, 300)}`,
       missing ? { hint: "Download the model first: ollama pull <model>, then retry." } : {});
   }
   return JSON.parse(text) as T;
+}
+
+async function readAll(r: Response) {
+  const out: string[] = [];
+  const dec = new TextDecoder();
+  for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) out.push(dec.decode(chunk, { stream: true }));
+  out.push(dec.decode());
+  return out.join("");
+}
+
+/** Ollama's streamed chat: one JSON object a line; the last one says done and counts the tokens. */
+export function parseStream(body: string) {
+  let text = "", input = 0, output = 0, done = false;
+  for (const line of body.split("\n")) {
+    if (!line.trim()) continue;
+    const j = JSON.parse(line) as { message?: { content?: string }; done?: boolean; prompt_eval_count?: number; eval_count?: number; error?: string };
+    if (j.error) throw new BeeraError("tool_failed", `Ollama: ${j.error}`);
+    text += j.message?.content ?? "";
+    if (j.done) { done = true; input = j.prompt_eval_count ?? 0; output = j.eval_count ?? 0; }
+  }
+  if (!done) throw new BeeraError("tool_failed", "Ollama's answer ended before it was finished.");
+  return { text, input, output };
 }
 
 export class Ollama implements LlmProvider {
@@ -74,11 +111,19 @@ export class Ollama implements LlmProvider {
 
   async chat(req: LlmRequest): Promise<LlmAnswer> {
     const t0 = Date.now();
-    const r = await post<{ message: { content: string }; prompt_eval_count?: number; eval_count?: number }>(`${this.url}/api/chat`, {
-      model: this.model, messages: req.messages, stream: false, format: req.schema ?? undefined,
+    // streamed: the answer starts within seconds and arrives a few words at a time, however long the whole takes
+    const { r, fail } = await send(`${this.url}/api/chat`, {
+      model: this.model, messages: req.messages, stream: true, format: req.schema ?? undefined,
       options: { temperature: req.temperature ?? 0.8, num_ctx: 16384 }, keep_alive: "10m",
     }, req.signal);
-    return { text: r.message.content, input_tokens: r.prompt_eval_count ?? 0, output_tokens: r.eval_count ?? 0, ms: Date.now() - t0, model: this.model };
+    if (!r.ok) {
+      const text = await r.text().catch(() => "");
+      const missing = r.status === 404 && /not found|pull/i.test(text);
+      throw new BeeraError(missing ? "tool_missing" : "tool_failed", `Ollama answered ${r.status}: ${text.slice(0, 300)}`,
+        missing ? { hint: "Download the model first: ollama pull <model>, then retry." } : {});
+    }
+    const parts = parseStream(await readAll(r).catch(fail));
+    return { text: parts.text, input_tokens: parts.input, output_tokens: parts.output, ms: Date.now() - t0, model: this.model };
   }
 
   async embed(texts: string[], signal?: AbortSignal): Promise<number[][]> {

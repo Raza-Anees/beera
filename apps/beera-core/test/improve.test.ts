@@ -6,6 +6,7 @@ import path from "node:path";
 import { EXAMPLE_IDEA } from "@beera/shared";
 import { Improver, dailyMarkdown, instructionFor, proposalsFrom, reportMarkdown, weekStart, type Week } from "../src/improve.ts";
 import { openDb } from "../src/db.ts";
+import { noModel } from "./helpers.ts";
 import { tempHome } from "./helpers.ts";
 
 const week = (o: Partial<Week> = {}): Week => ({
@@ -81,6 +82,7 @@ describe("the weekly review on real jobs", () => {
     const { Core } = await import("../src/core.ts");
     const home = tempHome();
     const core = new Core(home.dir);
+    noModel(core);
     try {
       const monday = weekStart(new Date(2026, 11, 14, 12));
       const inWeek = (h: number) => new Date(monday.getTime() - h * 3600_000).toISOString();

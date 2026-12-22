@@ -12,6 +12,7 @@ import { openDb } from "../src/db.ts";
 import { tempHome } from "./helpers.ts";
 // @ts-expect-error plain JavaScript, shared with the Remotion project
 import { layout, textBoxes } from "../../../remotion/src/layout.js";
+import { noModel } from "./helpers.ts";
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m);       // December 2026, local time
 
@@ -71,6 +72,7 @@ describe("the night window", () => {
     const { Core } = await import("../src/core.ts");
     const home = tempHome();
     const core = new Core(home.dir);
+    noModel(core);
     try {
       const mine = core.createJob({ game: "minecraft", kind: "dummy", title: "mine" });
       const night = core.createJob({ game: "minecraft", kind: "dummy", title: "night", options: { night: true } as never });
@@ -122,6 +124,7 @@ describe("the daily plan", () => {
     mkdirSync(path.join(home.dir, "games", "minecraft"), { recursive: true });
     copyFileSync(path.join(REPO, "games", "minecraft", "game.yaml"), path.join(home.dir, "games", "minecraft", "game.yaml"));
     const core = new Core(home.dir);
+    noModel(core);
     try {
       const draft = (t: string): IdeaDraft => ({
         title_lines: [t], hook: { visual: "a zombie at the door", text: t, hook_type: "danger_reveal" }, premise: `A story about ${t}.`,
