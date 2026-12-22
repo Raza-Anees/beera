@@ -190,7 +190,7 @@ export function Ideas() {
   const [format, setFormat] = useState<"short_30" | "short_60" | "long">("short_60");
   const [trends, setTrends] = useState("");
   const [filter, setFilter] = useState<Filter>("new");
-  const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=50") });
+  const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=1000") });
   const writing = (jobs.data ?? []).find((j) => j.kind === "ideas" && j.game_slug === chosen && (j.status === "running" || j.status === "queued"));
   const ideas = useQuery({ queryKey: ["ideas", chosen], enabled: !!chosen, refetchInterval: writing ? 5000 : false,
     queryFn: () => api<IdeaRecord[]>("GET", `/api/ideas?game=${chosen}&limit=200`) });

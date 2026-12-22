@@ -395,18 +395,32 @@ function RecentRow({ job, active, onPick }: { job: Job; active: boolean; onPick:
   );
 }
 
+// the tab switch over the list: every video, or only those in one state
+type Show = "all" | "making" | "waiting" | "done" | "stopped";
+const SHOW: Record<Show, (j: Job) => boolean> = {
+  all: () => true,
+  making: (j) => j.status === "running" || j.status === "queued",
+  waiting: (j) => j.review.status === "pending",
+  done: (j) => j.status === "done" && j.review.status !== "pending",
+  stopped: (j) => j.status === "failed" || j.status === "cancelled",
+};
+const PAGE_SIZE = 20;
+
 // after the change has drawn, so the form or the card above is in view
 const toTop = () => setTimeout(() => document.querySelector("main .overflow-auto")?.scrollTo({ top: 0 }), 60);
 
 export function Jobs() {
   const games = useQuery({ queryKey: ["games"], queryFn: () => api<GameEntry[]>("GET", "/api/games") });
-  const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=50") });
+  const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=1000") });
   // the Ideas screen leaves the id of a video it just started, so this screen opens on it
   const [pick, setPick] = useState<string | null>(() => { const id = sessionStorage.getItem("beera.focus"); sessionStorage.removeItem("beera.focus"); return id; });
   const [form, setForm] = useState<"video" | "practice" | null>(null);
+  const [show, setShow] = useState<Show>("all");
+  const [more, setMore] = useState(PAGE_SIZE);
   const list = jobs.data ?? [];
   // the card at the top shows the video you clicked, else the one being made, else the newest one waiting for your yes, else the newest
   const focus = list.find((j) => j.id === pick) ?? list.find((j) => j.status === "running") ?? list.find((j) => j.status === "queued") ?? list.find((j) => j.review.status === "pending") ?? list[0];
+  const shown = list.filter(SHOW[show]);
   const showForm = form ?? (jobs.data && list.length === 0 ? "video" : null);
   return (
     <div className="flex flex-col gap-7 pt-1">
@@ -416,14 +430,21 @@ export function Jobs() {
       <div className="flex flex-wrap items-start gap-6">
         {!showForm && <MakeCard onStart={(t) => { setForm(t); toTop(); }} />}
         <section aria-labelledby="recent-title" className="rise flex min-w-0 flex-[999_1_520px] flex-col gap-3.5" style={{ animationDelay: "0.2s" }}>
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 id="recent-title" className="m-0 font-display text-[21px] font-bold">Recent videos</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="recent-title" className="m-0 font-display text-[21px] font-bold">All videos</h2>
             {list.length > 1 && <span className="text-[13px] text-dim">Click one to see its steps above</span>}
           </div>
+          <Tabs className="flex-wrap rounded-[22px]" label="Which videos" value={show} onChange={(k) => { setShow(k); setMore(PAGE_SIZE); }} options={([
+            ["all", "All"], ["making", "Making"], ["waiting", "Waiting for you"], ["done", "Done"], ["stopped", "Stopped or cancelled"],
+          ] as const).map(([k, t]) => [k, `${t} · ${list.filter(SHOW[k]).length}`] as const)} />
           <ul className="m-0 flex list-none flex-col gap-3 p-0">
-            {list.map((j) => <RecentRow key={j.id} job={j} active={j.id === focus?.id} onPick={() => { setPick(j.id); toTop(); }} />)}
+            {shown.slice(0, more).map((j) => <RecentRow key={j.id} job={j} active={j.id === focus?.id} onPick={() => { setPick(j.id); toTop(); }} />)}
           </ul>
+          {shown.length > more && (
+            <Button className="self-center" onClick={() => setMore(more + PAGE_SIZE)}>Show {Math.min(PAGE_SIZE, shown.length - more)} more of {shown.length - more}</Button>
+          )}
           {jobs.data?.length === 0 && <Empty>No videos yet. Write your first story above and press Make.</Empty>}
+          {list.length > 0 && shown.length === 0 && <Empty>No videos here right now.</Empty>}
         </section>
       </div>
     </div>

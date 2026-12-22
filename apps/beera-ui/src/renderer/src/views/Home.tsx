@@ -91,7 +91,7 @@ export function Home() {
   const live = useLink((s) => s.status);
   const status = useQuery(statusQuery).data ?? live;
   const online = link === "online";
-  const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=50"), enabled: online }).data ?? [];
+  const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=1000"), enabled: online }).data ?? [];
   const waiting = useQuery({ queryKey: ["reviews", "pending"], queryFn: () => api<Job[]>("GET", "/api/reviews?status=pending"), enabled: online }).data?.length ?? 0;
   const games = useQuery({ queryKey: ["games"], queryFn: () => api<unknown[]>("GET", "/api/games"), enabled: online }).data?.length ?? 0;
 
