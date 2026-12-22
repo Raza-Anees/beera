@@ -43,7 +43,7 @@ class FakeLlm implements LlmProvider {
 }
 
 const recipe = (over: Partial<IdeaDraft["recipe"]> = {}): IdeaDraft["recipe"] => ({
-  hook_type: "danger_reveal", structure: "story", opening_shot: "push in on steve at sunset", camera_language: "slow pushes",
+  kind: "story", site: "house", hook_type: "danger_reveal", structure: "story", opening_shot: "push in on steve at sunset", camera_language: "slow pushes",
   pacing: "steady", narration_style: "dry and funny", music_mood: "tense", grade_preset: "vivid",
   caption_style: "bold-outline-yellow-active", cta_type: "follow for part two", thumbnail_style: "big face and torch",
   title_pattern: "the last x", ...over,

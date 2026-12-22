@@ -426,6 +426,8 @@ async function writeIdeas(ctx: StageContext, count: number, extra: string[], at:
       v.ideas.forEach((d, i) => {
         if (d.hook.hook_type !== d.recipe.hook_type) p.push(`ideas.${i}: hook.hook_type and recipe.hook_type must be the same.`);
         if (d.recipe.kind === "gameplay" && !d.recipe.site) p.push(`ideas.${i}: a gameplay idea needs recipe.site (house or mine).`);
+        if (!d.recipe.kind) p.push(`ideas.${i}: set recipe.kind ("story" or "gameplay").`);
+        if (d.recipe.kind !== "gameplay" && !ft?.landscape && !d.recipe.site) p.push(`ideas.${i}: a story is played at a site: set recipe.site (house or mine).`);
         if (d.recipe.kind === "gameplay" && ft?.landscape) p.push(`ideas.${i}: a long video can't be gameplay yet; write a story.`);
         p.push(...textProblems(`ideas.${i}.`, d.beats.map((b) => b.text), { title_lines: d.title_lines }));
       });
@@ -528,6 +530,12 @@ export function tidyShotList(raw: unknown): unknown {
   }) };
 }
 
+/** Where an idea that does not say is set: the mine when it is about digging, else the house. */
+export function guessSite(d: IdeaDraft): (typeof SITES)[number] {
+  const text = [d.premise, d.hook.visual, ...d.beats.map((b) => `${b.text} ${b.on_screen}`)].join(" ").toLowerCase();
+  return /\b(mine|mines|mining|digs?|digging|dug|diamonds?|ore|cave|tunnel|pickaxe|staircase)\b/.test(text) ? "mine" : "house";
+}
+
 /** The script stage's input for a video job made from an approved idea; written once, then kept. */
 export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   const file = path.join(ctx.dir, "idea_from_model.json");
@@ -549,7 +557,7 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
     ? `between ${minWords(f)} and ${limit} words of narration in all, in 30 to ${BEAT_LIMIT[f]} beats of 1 to 3 sentences (most beats 15 to 35 words). Group the beats into chapters, one for each beat of the approved idea: the first beat of each chapter gets a label, the chapter's name in capitals.`
     : `at most ${limit} words of narration in all.`;
   const notes = store.recentVideos(game.slug).filter((v) => v.review_notes).map((v) => `${v.title}: ${v.review_notes}`);
-  const want = { kind: rec.draft.recipe.kind ?? "story", site: rec.draft.recipe.site } as const;
+  const want = { kind: rec.draft.recipe.kind ?? "story", site: rec.draft.recipe.site ?? guessSite(rec.draft) } as const;
   const messages = fill(prompt, {
     game_name: game.name, bible: bibleText(game), idea: rec.draft, format, length_rule: lengthRule,
     kind_rules: kindRules(want.kind, want.site, format),

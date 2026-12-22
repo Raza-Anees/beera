@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { EXAMPLE_IDEA, EXAMPLE_PLAYED, Idea, IdeaDraft, viewOf } from "@beera/shared";
 import { findings, rng, suggest, type Scoredrecipe } from "../src/analytics.ts";
-import { kindRules, kindsText, shotListProblems } from "../src/creative.ts";
+import { guessSite, kindRules, kindsText, shotListProblems } from "../src/creative.ts";
 import { recipeChanges } from "../src/uniqueness.ts";
 
 const read = (f: string) => JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../scripts/ideas", f), "utf8"));
@@ -64,6 +64,11 @@ describe("the ideas writer", () => {
     const missing = structuredClone(read("one-day-house.json"));
     delete missing.beats[5].shots[0].part;                  // no roof
     expect(shotListProblems(Idea.parse(missing), "short_60", { kind: "gameplay", site: "house" }).join(" ")).toMatch(/every part of the house/);
+  });
+  it("guesses the site of a story that does not say", () => {
+    const d = (premise: string) => ({ premise, hook: { visual: "", text: "", hook_type: "pov" }, beats: [] }) as unknown as IdeaDraft;
+    expect(guessSite(d("Steve digs for diamonds with one pickaxe."))).toBe("mine");
+    expect(guessSite(d("Steve has five minutes to build a house before dark."))).toBe("house");
   });
   it("keeps a played story honest and playable", () => {
     const want = { kind: "story", site: "house" } as const;

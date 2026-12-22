@@ -75,6 +75,17 @@ def main():
     steps = st.events()
     assert steps and all(e["type"] == "step" for e in steps)
     assert all(0 <= e["t"] < 12 for e in steps), "footsteps outside the walking shots"
+    # no frozen picture: every camera keeps moving, even on an idle character in a long shot
+    # (BLOCKS OF HOPE failed QC on a still over-the-shoulder shot of an idle zombie at night)
+    for cam in ("wide", "orbit", "push_in", "pull_out", "track", "low", "close", "over_shoulder", "top"):
+        for length in (3.0, 6.0, 15.0):
+            still = Story({"durationSeconds": length, "seed": 3, "hero": {"t": 1.0},
+                           "shots": [shot(0, length, camera=cam, subject="zombie", time="night")]})
+            for k in range(int((length - 0.5) * 10) + 1):
+                t = k / 10
+                (p0, l0, _), (p1, l1, _) = still.camera(t), still.camera(t + 0.5)
+                moved = math.dist(p0, p1) + 0.3 * math.dist(l0, l1)
+                assert moved > 0.04, f"{cam} stands still at {t:.1f}s of a {length:.0f}s shot ({moved:.3f} m in 0.5 s)"
     print("all mc_world logic checks passed")
 
 

@@ -191,11 +191,27 @@ class Story:
                     x, y = x + dx * k, y + dy * k
         return (x, y, z), look, lens
 
+    # radians a second the camera circles what it films, so no shot ever holds still (a still camera on an
+    # idle character at night is a frozen picture to QC). Close cameras turn faster: they are nearer.
+    # (orbit turns the same way as its own move, which runs clockwise: a drift the other way would cancel it)
+    DRIFT = {"close": 0.05, "over_shoulder": 0.045, "low": 0.03, "orbit": -0.03}
+    DRIFT_DEFAULT = 0.018
+
     def _camera_at(self, t):
+        pos, look, lens = self._camera_base(t)
+        s = _shot_at(self.shots, t)
+        px, py, _ = self.subject_point(s, t)
+        side = 1.0 if rnd(self.seed * 13 + int(s["start"] * 10)) > 0.5 else -1.0
+        a = side * self.DRIFT.get(s["camera"], self.DRIFT_DEFAULT) * max(0.0, t - s["start"])
+        dx, dy = pos[0] - px, pos[1] - py
+        ca, sa = math.cos(a), math.sin(a)
+        return (px + dx * ca - dy * sa, py + dx * sa + dy * ca, pos[2]), look, lens
+
+    def _camera_base(self, t):
         s = _shot_at(self.shots, t)
         length = max(0.5, s["end"] - s["start"])
         u = clamp((t - s["start"]) / length)
-        e = smooth(u)
+        e = 0.8 * smooth(u) + 0.2 * u                             # eased, but never quite still at the ends
         px, py, pz = self.subject_point(s, t)
         pz = 0.0                                                   # do not bob the camera with a hop
         side = 1.0 if rnd(self.seed * 13 + int(s["start"] * 10)) > 0.5 else -1.0
@@ -224,7 +240,8 @@ class Story:
         if cam == "over_shoulder":
             return (px + 0.95 * side, py - 3.1, 2.25), (px - 0.4 * side, py + 8.0, 1.25), 30
         if cam == "top":
-            return (px + 0.6, py + 0.3, 15.0 - 3.0 * e), (px, py, 0.0), 32
+            ts = t - s["start"]                                    # straight down: circling barely moves it, so it slides
+            return (px + 0.6 + 0.06 * ts * side, py + 0.3 + 0.04 * ts, 15.0 - 3.0 * e), (px, py, 0.0), 32
         return (px + 6, py + 6, 3), (px, py, 1.2), 30
 
     def hero(self, kind):
