@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { EXAMPLE_IDEA, EXAMPLE_PLAYED, Idea, IdeaDraft, viewOf } from "@beera/shared";
 import { findings, rng, suggest, type Scoredrecipe } from "../src/analytics.ts";
-import { guessSite, kindRules, kindsText, shotListProblems } from "../src/creative.ts";
+import { fillKind, guessSite, kindRules, kindsText, shotListProblems } from "../src/creative.ts";
 import { recipeChanges } from "../src/uniqueness.ts";
 
 const read = (f: string) => JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../scripts/ideas", f), "utf8"));
@@ -64,6 +64,15 @@ describe("the ideas writer", () => {
     const missing = structuredClone(read("one-day-house.json"));
     delete missing.beats[5].shots[0].part;                  // no roof
     expect(shotListProblems(Idea.parse(missing), "short_60", { kind: "gameplay", site: "house" }).join(" ")).toMatch(/every part of the house/);
+  });
+  it("fills in the template and site the kind decides, which a small model leaves out", () => {
+    const raw = { title: ["X"], beats: [{ text: "a", shots: [{ camera: "first_person", moment: "eat" }] }] };
+    expect(fillKind(raw, { kind: "story", site: "mine" }, "short_60")).toMatchObject({ template: "mc_play", site: "mine" });
+    expect(fillKind(raw, { kind: "story", site: "house" }, "short_60")).toMatchObject({ template: "mc_play", site: "house", built: true });
+    const building = { beats: [{ text: "a", shots: [{ part: "walls" }] }] };
+    expect(fillKind(building, { kind: "story", site: "house" }, "short_60")).not.toHaveProperty("built");
+    expect(fillKind({ ...raw, template: "mc_play" }, { kind: "story" }, "long")).toMatchObject({ template: "mc_world" });
+    expect(fillKind(raw, { kind: "gameplay", site: "house" }, "short_30")).toMatchObject({ template: "mc_play" });
   });
   it("guesses the site of a story that does not say", () => {
     const d = (premise: string) => ({ premise, hook: { visual: "", text: "", hook_type: "pov" }, beats: [] }) as unknown as IdeaDraft;

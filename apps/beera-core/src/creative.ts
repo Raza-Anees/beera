@@ -530,6 +530,24 @@ export function tidyShotList(raw: unknown): unknown {
   }) };
 }
 
+/**
+ * What the idea's kind already decides, filled in for the model: a small model writes first-person shots for a
+ * played story but leaves out "template" (it then reads as mc_world and every try fails the same way).
+ * The template follows the kind; the site follows the idea; a house story that builds nothing starts built.
+ */
+export function fillKind(raw: unknown, want: { kind: (typeof KINDS)[number]; site?: (typeof SITES)[number] }, format: string): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const idea = { ...(raw as Record<string, unknown>) };
+  const play = want.kind === "gameplay" || playedStory(format);
+  idea.template = play ? "mc_play" : "mc_world";
+  if (!play) return idea;
+  if (want.site) idea.site = want.site;
+  const beats = Array.isArray(idea.beats) ? (idea.beats as { shots?: { part?: unknown }[] }[]) : [];
+  const builds = beats.some((b) => Array.isArray(b?.shots) && b.shots.some((x) => typeof x?.part === "string" && x.part !== "tree"));
+  if (want.kind === "story" && (idea.site ?? "house") === "house" && idea.built === undefined && !builds) idea.built = true;
+  return idea;
+}
+
 /** Where an idea that does not say is set: the mine when it is about digging, else the house. */
 export function guessSite(d: IdeaDraft): (typeof SITES)[number] {
   const text = [d.premise, d.hook.visual, ...d.beats.map((b) => `${b.text} ${b.on_screen}`)].join(" ").toLowerCase();
@@ -569,7 +587,7 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   const { value, tries } = await askJson({
     provider, store, budget: ctx.env.settings().llm.monthly_budget_usd, messages, schema: Idea, prompt: prompt.ref,
     job: ctx.job.id, stage: "script", signal: ctx.signal, log: ctx.log, temperature: 0.4,
-    check: (v) => shotListProblems(v, format, want), tidy: tidyShotList,
+    check: (v) => shotListProblems(v, format, want), tidy: (raw) => tidyShotList(fillKind(raw, want, format)),
   });
   writeFileSync(file, JSON.stringify({ idea_id: rec.id, prompt: prompt.ref, model: provider.model, tries, idea: value }, null, 2));
   store.decide(rec.id, "used", null, ctx.job.id);
