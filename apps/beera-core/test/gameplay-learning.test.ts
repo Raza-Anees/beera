@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { EXAMPLE_IDEA, EXAMPLE_PLAYED, Idea, IdeaDraft, viewOf } from "@beera/shared";
 import { findings, rng, suggest, type Scoredrecipe } from "../src/analytics.ts";
-import { fillKind, guessSite, kindRules, kindsText, shotListProblems } from "../src/creative.ts";
+import { fillKind, guessSite, keepTitle, wrapLines, kindRules, kindsText, shotListProblems } from "../src/creative.ts";
 import { recipeChanges } from "../src/uniqueness.ts";
 
 const read = (f: string) => JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../scripts/ideas", f), "utf8"));
@@ -81,6 +81,12 @@ describe("the ideas writer", () => {
     const many = structuredClone(EXAMPLE_PLAYED) as any;
     many.beats[0].shots[0].moment = "eat";                                   // eat twice, and 5 moments
     expect(shotListProblems(Idea.parse(many), "short_30", { kind: "story", site: "house" }).join(" ")).toMatch(/Use each moment once: "eat"/);
+  });
+  it("puts back a title the model cut off, split into lines that fit", () => {
+    expect(wrapLines("THE FIVE MINUTE HOUSE")).toEqual(["THE FIVE MINUTE", "HOUSE"]);
+    expect(keepTitle({ title: ["THE FIVE MINUTE HO"] }, ["THE FIVE MINUTE HOUSE"])).toEqual({ title: ["THE FIVE MINUTE", "HOUSE"] });
+    expect(keepTitle({ title: ["A NEW", "TITLE"] }, ["THE FIVE MINUTE HOUSE"])).toEqual({ title: ["A NEW", "TITLE"] });   // its own title stays
+    expect(wrapLines("SUPERCALIFRAGILISTICEXPIALIDOCIOUS")).toBeNull();
   });
   it("guesses the site of a story that does not say", () => {
     const d = (premise: string) => ({ premise, hook: { visual: "", text: "", hook_type: "pov" }, beats: [] }) as unknown as IdeaDraft;

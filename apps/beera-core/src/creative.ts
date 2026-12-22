@@ -575,6 +575,32 @@ export function fillKind(raw: unknown, want: { kind: (typeof KINDS)[number]; sit
   return idea;
 }
 
+/** Words in lines of at most `max` letters (at most `lines` of them), or null when a word is too long. */
+export function wrapLines(text: string, max = 18, lines = 3): string[] | null {
+  const out: string[] = [];
+  for (const w of text.trim().split(/\s+/).filter(Boolean)) {
+    if (w.length > max) return null;
+    const last = out.at(-1);
+    if (last !== undefined && last.length + 1 + w.length <= max) out[out.length - 1] = `${last} ${w}`;
+    else out.push(w);
+  }
+  return out.length && out.length <= lines ? out : null;
+}
+
+/**
+ * A small model cuts a long title down to the line length ("THE FIVE MINUTE HO") instead of splitting it.
+ * When its title is a cut-off copy of the approved idea's title, the idea's own title goes in, split into lines.
+ */
+export function keepTitle(raw: unknown, ideaTitle: string[]): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const idea = raw as Record<string, unknown>;
+  const flat = (xs: unknown) => (Array.isArray(xs) ? xs.join(" ") : typeof xs === "string" ? xs : "").toUpperCase().replace(/\s+/g, " ").trim();
+  const said = flat(idea.title), want = flat(ideaTitle);
+  if (!said || !want || said === want || !want.startsWith(said)) return raw;
+  const lines = wrapLines(want);
+  return lines ? { ...idea, title: lines } : raw;
+}
+
 /** Where an idea that does not say is set: the mine when it is about digging, else the house. */
 export function guessSite(d: IdeaDraft): (typeof SITES)[number] {
   const text = [d.premise, d.hook.visual, ...d.beats.map((b) => `${b.text} ${b.on_screen}`)].join(" ").toLowerCase();
@@ -614,7 +640,8 @@ export async function shotListFromIdea(ctx: StageContext): Promise<unknown> {
   const { value, tries } = await askJson({
     provider, store, budget: ctx.env.settings().llm.monthly_budget_usd, messages, schema: Idea, prompt: prompt.ref,
     job: ctx.job.id, stage: "script", signal: ctx.signal, log: ctx.log, temperature: 0.4,
-    check: (v) => shotListProblems(v, format, want), tidy: (raw) => tidyShotList(fillKind(raw, want, format)),
+    check: (v) => shotListProblems(v, format, want),
+    tidy: (raw) => tidyShotList(keepTitle(fillKind(raw, want, format), rec.draft.title_lines)),
   });
   writeFileSync(file, JSON.stringify({ idea_id: rec.id, prompt: prompt.ref, model: provider.model, tries, idea: value }, null, 2));
   store.decide(rec.id, "used", null, ctx.job.id);
