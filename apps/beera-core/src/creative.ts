@@ -325,12 +325,24 @@ export const ideation: StageFn = async (ctx) => {
     ctx.log(`kept the ${kept.drafts.length} ideas written on an earlier try`);
     return { count: kept.drafts.length, prompt: kept.prompt, model: kept.model };
   }
+  const { value, tries, prompt } = await writeIdeas(ctx, count, [], 0.05);
+  writeFileSync(out, JSON.stringify({ prompt: prompt.ref, model: provider.model, tries, drafts: value.ideas }, null, 2));
+  ctx.log(`${value.ideas.length} ideas written by ${provider.model} (${prompt.ref}, ${tries} tr${tries === 1 ? "y" : "ies"})`);
+  return { count: value.ideas.length, prompt: prompt.ref, model: provider.model, tries };
+};
+
+/** Ask the model for `count` ideas; `extra` notes go to it with the reviewer's notes (the gate uses them to ask for new ones). */
+async function writeIdeas(ctx: StageContext, count: number, extra: string[], at: number) {
+  const { store, provider } = creative(ctx);
+  const game = ctx.env.game(ctx.job.game_slug)!;
+  const format = ctx.job.format;
   const prompt = loadPrompt(ctx.env.repo, "ideation");
   const recent = store.recentVideos(game.slug);
   const rejected = store.list({ game: game.slug, status: "rejected", limit: 20 }).map((r) => `${r.draft.title_lines.join(" ")}: ${r.reasons.join(" ")}`);
   const notes = [
     ...recent.filter((v) => v.review_notes).map((v) => `${v.title} (${v.review_status}): ${v.review_notes}`),
     ...(ctx.input.options?.notes ? [ctx.input.options.notes] : []),
+    ...extra,
   ];
   const ft = FORMAT_TIMING[format as keyof typeof FORMAT_TIMING];
   const wordsPerBeat = ft && !ft.landscape ? Math.max(6, Math.round(maxWords(format as FormatName, 6) / 6)) : 25;
@@ -345,7 +357,7 @@ export const ideation: StageFn = async (ctx) => {
     rejected: lines(rejected), notes: lines(notes, "none"),
     learnings: ctx.env.learnings?.(game.slug) ?? "None yet: no published video has numbers.", trends: ctx.input.options?.trends || "none",
   });
-  ctx.progress(0.05, `asking ${provider.model} for ${count} ideas`);
+  ctx.progress(at, `asking ${provider.model} for ${count} idea${count === 1 ? "" : "s"}`);
   const schema = z.object({ ideas: z.array(IdeaDraft).min(1).max(count) });
   const { value, tries } = await askJson({
     provider, store, budget: ctx.env.settings().llm.monthly_budget_usd, messages, schema, prompt: prompt.ref,
@@ -362,10 +374,8 @@ export const ideation: StageFn = async (ctx) => {
       return p;
     },
   });
-  writeFileSync(out, JSON.stringify({ prompt: prompt.ref, model: provider.model, tries, drafts: value.ideas }, null, 2));
-  ctx.log(`${value.ideas.length} ideas written by ${provider.model} (${prompt.ref}, ${tries} tr${tries === 1 ? "y" : "ies"})`);
-  return { count: value.ideas.length, prompt: prompt.ref, model: provider.model, tries };
-};
+  return { value, tries, prompt };
+}
 
 // ---------------------------------------------------------------- stage 2: uniqueness gate
 export const uniqueness: StageFn = async (ctx) => {
@@ -378,13 +388,15 @@ export const uniqueness: StageFn = async (ctx) => {
     ctx.log(`these ideas were checked on an earlier try (${already.length})`);
     return { proposed: already.filter((r) => r.status === "proposed").length, duplicate: already.filter((r) => r.status === "duplicate").length };
   }
-  ctx.progress(0.1, `reading the meaning of ${drafts.length} ideas with ${provider.embedModel}`);
-  const vecs = await provider.embed(drafts.map(ideaText), ctx.signal);
   const past = store.past(ctx.job.game_slug);
   const titles = store.usedTitles(ctx.job.game_slug);
-  const report: { title: string; status: string; reasons: string[]; similarity: number | null }[] = [];
-  let proposed = 0;
-  drafts.forEach((d, i) => {
+  const report: { title: string; status: string; reasons: string[]; similarity: number | null; round: number }[] = [];
+  let proposed = 0, checked = 0;
+  const gate = async (batch: z.infer<typeof IdeaDraft>[], round: number, model: string) => {
+  ctx.progress(0.1 + round * 0.3, `reading the meaning of ${batch.length} idea${batch.length === 1 ? "" : "s"} with ${provider.embedModel}`);
+  const vecs = await provider.embed(batch.map(ideaText), ctx.signal);
+  const copies: string[] = [];
+  batch.forEach((d, i) => {
     const title = d.title_lines.join(" ");
     const g = gateReasons(d, vecs[i] ?? null, past);
     const reasons = [...g.reasons];
@@ -392,18 +404,41 @@ export const uniqueness: StageFn = async (ctx) => {
     if (t.score >= GATE.title_similarity) reasons.push(`The title is too close to "${t.title}" (${t.score.toFixed(2)}).`);
     const status: Status = reasons.length ? "duplicate" : "proposed";
     if (status === "proposed") proposed++;
+    else copies.push(`${title}: ${reasons.join(" ")}`);
     store.add({ game_slug: ctx.job.game_slug, batch_job: ctx.job.id, format: ctx.job.format, status, draft: d, reasons,
-      similarity: g.similarity, video_job: null, prompt: src.prompt, model: src.model }, vecs[i] ?? null);
+      similarity: g.similarity, video_job: null, prompt: src.prompt, model }, vecs[i] ?? null);
     // later ideas in this batch are compared with this one too
-    past.unshift({ id: `batch-${i}`, title, text: ideaText(d), recipe: null, created_at: now(), vec: vecs[i] });
+    past.unshift({ id: `batch-${checked + i}`, title, text: ideaText(d), recipe: null, created_at: now(), vec: vecs[i] });
     titles.push(title);
-    report.push({ title, status, reasons, similarity: g.similarity });
+    report.push({ title, status, reasons, similarity: g.similarity, round });
     ctx.log(`${status === "proposed" ? "NEW " : "SAME"}  ${title}${reasons.length ? `: ${reasons.join(" ")}` : ""}`);
   });
+  checked += batch.length;
+  return copies;
+  };
+
+  let copies = await gate(drafts, 0, src.model);
+  // an idea too close to an earlier video or idea is not the end: ask for a different one in its place
+  for (let round = 1; round <= REWRITE_ROUNDS && copies.length; round++) {
+    ctx.log(`${copies.length} idea${copies.length === 1 ? " was" : "s were"} too close to earlier work; asking for ${copies.length} different one${copies.length === 1 ? "" : "s"} (round ${round} of ${REWRITE_ROUNDS})`);
+    const note = [`Write ${copies.length} idea${copies.length === 1 ? "" : "s"} unlike every earlier video and idea. These were turned away for being too close:`, ...copies.map((c) => `- ${c}`)].join("\n");
+    let fresh: z.infer<typeof IdeaDraft>[];
+    try {
+      fresh = (await writeIdeas(ctx, copies.length, [note], 0.1 + round * 0.3 - 0.15)).value.ideas.slice(0, copies.length);
+    } catch (e) {
+      if (ctx.signal.aborted) throw e;
+      ctx.log(`could not write new ideas this time (${(e as Error).message}); keeping the ones I have`);
+      break;
+    }
+    copies = await gate(fresh, round, provider.model);
+  }
   writeFileSync(path.join(ctx.dir, "gate.json"), JSON.stringify({ limits: GATE, ideas: report }, null, 2));
-  ctx.log(`${proposed} of ${drafts.length} ideas are new enough; they wait for you on the Ideas screen`);
-  return { proposed, duplicate: drafts.length - proposed };
+  ctx.log(`${proposed} of ${checked} ideas are new enough; they wait for you on the Ideas screen`);
+  return { proposed, duplicate: checked - proposed };
 };
+
+/** How many times the gate asks the writer for new ideas in place of ones too close to earlier work. */
+export const REWRITE_ROUNDS = 2;
 
 export const IDEAS_STAGES: Record<string, StageFn> = { ideation, uniqueness };
 

@@ -401,7 +401,8 @@ const toTop = () => setTimeout(() => document.querySelector("main .overflow-auto
 export function Jobs() {
   const games = useQuery({ queryKey: ["games"], queryFn: () => api<GameEntry[]>("GET", "/api/games") });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=50") });
-  const [pick, setPick] = useState<string | null>(null);
+  // the Ideas screen leaves the id of a video it just started, so this screen opens on it
+  const [pick, setPick] = useState<string | null>(() => { const id = sessionStorage.getItem("beera.focus"); sessionStorage.removeItem("beera.focus"); return id; });
   const [form, setForm] = useState<"video" | "practice" | null>(null);
   const list = jobs.data ?? [];
   // the card at the top shows the video you clicked, else the one being made, else the newest one waiting for your yes, else the newest

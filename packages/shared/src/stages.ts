@@ -48,7 +48,8 @@ export const VIDEO_PIPELINE: StageDef[] = [
 // Phase 4: the language model writes a batch of ideas; the gate turns away the ones too close to earlier work
 export const IDEAS_PIPELINE: StageDef[] = [
   { name: "ideation", title: "Write ideas", pool: "net", weight: 4, max_attempts: 2, timeout_s: 3600 },
-  { name: "uniqueness", title: "Uniqueness check", pool: "cpu", weight: 1, max_attempts: 2, timeout_s: 900 },
+  // it may ask the writer twice more for ideas in place of copies, so it gets the writer's time too
+  { name: "uniqueness", title: "Uniqueness check", pool: "cpu", weight: 2, max_attempts: 2, timeout_s: 3 * 3600 },
 ];
 
 export const pipelineFor = (kind: string): StageDef[] =>

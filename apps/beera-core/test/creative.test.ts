@@ -120,6 +120,28 @@ describe("asking the model for JSON", () => {
 });
 
 describe("an ideas job", () => {
+  it("asks the writer for a new idea in place of one too close to earlier work", async () => {
+    const { core, ctxFor, close } = await setup();
+    try {
+      const job = core.createJob({ game: "minecraft", kind: "ideas", format: "short_30", title: "Ideas", options: { count: 2 } as never });
+      core.queue.cancel(job.id);
+      const first = [
+        draft(["THE LAST", "TORCH"], "steve has one torch and the night is coming fast"),
+        draft(["ONE TORCH", "LEFT"], "steve has one torch and the night is coming fast", { hook_type: "countdown" }),
+      ];
+      const fresh = [draft(["A BOAT", "TO NOWHERE"], "steve sails a tiny boat across a huge dark ocean to a far island", { hook_type: "question", structure: "journey" })];
+      const llm = new FakeLlm([JSON.stringify({ ideas: first }), JSON.stringify({ ideas: fresh })]);
+      await ideation(ctxFor(job, "ideation", llm));
+      expect(await uniqueness(ctxFor(job, "uniqueness", llm))).toEqual({ proposed: 2, duplicate: 1 });
+      const asked = llm.asked[1]!.messages.map((m) => m.content).join("\n");
+      expect(asked).toMatch(/turned away for being too close:\n- ONE TORCH LEFT: Too close to "THE LAST TORCH"/);
+      const list = core.creative.list({ batch: job.id });
+      expect(list.find((r) => r.draft.title_lines[0] === "A BOAT")!.status).toBe("proposed");
+      expect(list.find((r) => r.draft.title_lines[0] === "ONE TORCH")!.status).toBe("duplicate");
+    } finally { close(); }
+  });
+
+
   it("writes ideas, turns away the near copy, and an approved idea becomes a video job", async () => {
     const { core, ctxFor, close } = await setup();
     try {
@@ -138,6 +160,7 @@ describe("an ideas job", () => {
       expect(sent).toMatch(/zombies burn in daylight/);         // the game bible goes to the writer
       expect(sent).not.toMatch(/\{\{\w+\}\}/);                    // every variable is filled
 
+      // the gate asks for a different idea in place of the copy; this fake writer has none left, so it keeps what it has
       const gate = await uniqueness(ctxFor(job, "uniqueness", llm));
       expect(gate).toEqual({ proposed: 2, duplicate: 1 });
       const list = core.creative.list({ batch: job.id });

@@ -173,7 +173,8 @@ export function createServer(core: Core, token: string) {
       const reason = typeof b.reason === "string" ? b.reason.trim() : "";
       if (b.decision === "approve") {
         const profile = b.profile === "smoke" || b.profile === "final" ? b.profile : "test";
-        const idea = core.approveIdea(m[1]!, profile);
+        // "now": the Make button on the Ideas screen starts the video at once, even with the daily plan on
+        const idea = core.approveIdea(m[1]!, profile, b.now === true ? false : undefined);
         audit(core.db, "user", "idea.approve", { id: idea.id, game: idea.game_slug, video_job: idea.video_job });
         return idea;
       }
