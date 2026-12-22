@@ -7,11 +7,24 @@ import path from "node:path";
 export type Connection = { port: number; token: string; pid: number; started_at: string };
 
 // the repo (where the core's code is) and the Beera folder (data, work, games) are the same
-// unless BEERA_HOME points somewhere else, e.g. a test folder
-const REPO = path.resolve(__dirname, "..", "..", "..", "..");
-export const HOME = process.env.BEERA_HOME || REPO;
-const CONN = path.join(HOME, "data", "core.json");
-const CORE_MAIN = path.join(REPO, "apps", "beera-core", "src", "main.ts");
+// unless BEERA_HOME points somewhere else, e.g. a test folder. Run from the repo, the window finds it next to
+// itself; installed, it uses the folder you chose on first start (see useFolder and main/index.ts).
+export const DEV_REPO = path.resolve(__dirname, "..", "..", "..", "..");
+let REPO = DEV_REPO;
+export let HOME = process.env.BEERA_HOME || REPO;
+let CONN = path.join(HOME, "data", "core.json");
+let CORE_MAIN = path.join(REPO, "apps", "beera-core", "src", "main.ts");
+
+/** A Beera folder holds the core's code. */
+export const isBeeraFolder = (dir: string) => !!dir && existsSync(path.join(dir, "apps", "beera-core", "src", "main.ts"));
+
+/** Point the window at a Beera folder (the installed app keeps it in its own settings). */
+export function useFolder(dir: string) {
+  REPO = dir;
+  HOME = process.env.BEERA_HOME || dir;
+  CONN = path.join(HOME, "data", "core.json");
+  CORE_MAIN = path.join(REPO, "apps", "beera-core", "src", "main.ts");
+}
 
 export function readConnection(): Connection | null {
   try {

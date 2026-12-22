@@ -98,6 +98,20 @@ In Beera, open **Settings → Models**:
 If 14b is slow while Blender renders, use `qwen2.5:7b`. Only one GPU job runs at a time, so a render and
 the model take turns on the card.
 
+## 5b. Install the Beera app (Start menu and desktop icon)
+
+After step 2 (the folder and `npm install`), make the installer and run it:
+
+```powershell
+node scripts/package-app.mjs
+```
+
+It writes `apps/beera-ui/release/Beera-Setup-0.1.0.exe` (about 120 MB). Run it, choose where to install, and Beera starts. The first time, it asks for your Beera folder: pick the folder from step 2 (the one with `apps`, `games` and `blender` in it). It remembers it; to change it, right-click the tray icon, then **Change Beera folder...**.
+
+- The app is the window and the tray. The core, the games and the tools stay in the Beera folder, so after a `git pull` the app uses the new core at its next start. Rebuild the installer only when the window itself changed.
+- The installer isn't code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time: **More info**, then **Run anyway**.
+- Uninstall it from Windows Settings > Apps. That leaves the Beera folder and its videos alone.
+
 ## 6. Moving your data from the work PC (optional)
 
 Do this only if you want to keep the work PC's ideas, approvals, numbers and learnings.
