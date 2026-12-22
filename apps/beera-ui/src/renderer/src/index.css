@@ -93,3 +93,15 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--color-accent);
 .intro-title { animation: beera-intro-title 4.3s ease both; }
 @keyframes beera-intro-title { 0%, 55% { opacity: 0; transform: translateY(16px); letter-spacing: 0.3em; } 75%, 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .page-in, .intro-title { animation: none; } }
+
+/* Videos screen: the moving progress bar, the pulsing step that is working, the light that runs along its bar */
+.flow-bar { background-image: repeating-linear-gradient(90deg, #ff4d9d 0 32px, #b866ff 32px 64px); background-size: 64px 100%; animation: beera-flow-bar 1.6s linear infinite; }
+@keyframes beera-flow-bar { to { background-position: 64px 0; } }
+.ring-pulse { animation: beera-ring 1.8s ease-out infinite; }
+@keyframes beera-ring { 0% { box-shadow: 0 0 0 0 rgb(184 102 255 / 0.5), 0 0 40px rgb(184 102 255 / 0.22); } 100% { box-shadow: 0 0 0 14px rgb(184 102 255 / 0), 0 0 40px rgb(184 102 255 / 0.22); } }
+.scan { animation: beera-scan 2.4s ease-in-out infinite; }
+@keyframes beera-scan { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.blink { animation: beera-blink 1.2s ease-in-out infinite; }
+@keyframes beera-blink { 50% { opacity: 0.25; } }
+.rise { animation: beera-page-in 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .flow-bar, .ring-pulse, .scan, .blink, .rise { animation: none; } }

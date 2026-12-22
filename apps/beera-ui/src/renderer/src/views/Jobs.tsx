@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Play, RotateCcw, Square, FolderOpen, Film } from "lucide-react";
-import { PIPELINE, problems, type Job, type Stage } from "@beera/shared";
+import { Play, RotateCcw, Square, FolderOpen, Film, X, FileText, Mic, Music, Box, Clapperboard, SunMedium, Scissors, ShieldCheck, Image, Tag, Package, Lightbulb, Fingerprint, Circle, type LucideIcon } from "lucide-react";
+import { PIPELINE, pipelineFor, problems, type Job, type Stage } from "@beera/shared";
 import { api, ApiError, fileUrl, queryClient, useLink } from "../lib/api";
 import { NewVideo } from "./NewVideo";
 import type { GameEntry } from "./Games";
-import { Button, Card, Empty, ErrorBox, Field, Input, Select, SectionTitle, StatusBadge, Tabs, Orb, cn } from "../components/ui";
+import { Button, Card, Empty, ErrorBox, Field, Input, Select, StatusBadge, Tabs, Orb, buttonLook, cn } from "../components/ui";
 
 const SEG = {
   done: "bg-brand", running: "bg-run", queued: "bg-wait", waiting: "bg-wait/50",
@@ -64,11 +64,10 @@ function NewPractice({ games }: { games: GameEntry[] }) {
   );
 }
 
-function NewJob({ games }: { games: GameEntry[] }) {
-  const [tab, setTab] = useState<"video" | "practice">("video");
-  const tabs = [["video", "Make a video from an idea"], ["practice", "Practice job"]] as const;
+function NewJob({ games, tab, setTab, onClose }: { games: GameEntry[]; tab: "video" | "practice"; setTab: (t: "video" | "practice") => void; onClose?: () => void }) {
+  const tabs = [["video", "Make a video"], ["practice", "Practice job"]] as const;
   return (
-    <Card className="p-4 sm:p-6 bg-[linear-gradient(160deg,#1e0d1d_0%,#160c16_55%)] border-[#2e1a2c]">
+    <Card className="rise p-4 sm:p-6 bg-[linear-gradient(160deg,#1e0d1d_0%,#160c16_55%)] border-[#2e1a2c]">
       <div className="flex flex-wrap items-center gap-4 mb-5">
         <Orb size={48} className="max-sm:hidden" />
         <div className="mr-auto min-w-0">
@@ -76,6 +75,7 @@ function NewJob({ games }: { games: GameEntry[] }) {
           <div className="text-[13px] text-muted mt-0.5">Write the beats, and I'll do the voice, the scene, the render, the edit and the checks.</div>
         </div>
         <Tabs label="What to make" value={tab} onChange={setTab} options={tabs} />
+        {onClose && <Button size="sm" variant="quiet" title="Close" aria-label="Close" onClick={onClose}><X size={15} /></Button>}
       </div>
       {tab === "video" ? <NewVideo games={games} /> : <NewPractice games={games} />}
     </Card>
@@ -126,29 +126,110 @@ function VideoResult({ job }: { job: Job }) {
   );
 }
 
-function StageStrip({ job, selected, onSelect }: { job: Job; selected: number | null; onSelect: (idx: number) => void }) {
+// What each step does, in plain words: a short line for its card and a sentence for its detail
+const STEP: Record<string, { icon: LucideIcon; short: string; what: string }> = {
+  ideation: { icon: Lightbulb, short: "Ideas are written", what: "The language model writes a batch of video ideas for the game." },
+  uniqueness: { icon: Fingerprint, short: "Too-close ideas go", what: "Ideas too close to earlier videos are turned away, so every video is new." },
+  script: { icon: FileText, short: "The story, beat by beat", what: "I write what the voice says in each beat and which shot shows it." },
+  voice: { icon: Mic, short: "A narrator reads it", what: "A narrator voice picked for the mood reads the script, and every word is timed." },
+  sound: { icon: Music, short: "Music and effects", what: "Music and sound effects go under the voice, quieter where the voice speaks." },
+  scene: { icon: Box, short: "The 3D world is set up", what: "Blender builds the scene for each shot: blocks, light, weather and camera." },
+  render: { icon: Clapperboard, short: "Every frame is drawn", what: "Each shot is rendered frame by frame. This is usually the longest step." },
+  look: { icon: SunMedium, short: "Colour and light", what: "One colour look across every shot, so the video feels like one piece." },
+  edit: { icon: Scissors, short: "Cut to the voice", what: "Shots are cut on the words they belong to, and the captions are placed." },
+  qc: { icon: ShieldCheck, short: "The checks must pass", what: "Length, loudness, frame size, black or frozen frames, the safe zone and every licence are checked." },
+  thumbnail: { icon: Image, short: "An eye-catching cover", what: "The thumbnail and the cover are made, and checked so the subject stands out." },
+  metadata: { icon: Tag, short: "Title, text and tags", what: "The language model writes the title, the description and the tags, then I check them." },
+  package: { icon: Package, short: "Ready for your yes", what: "Everything goes in one folder and waits on the Approve screen. Nothing is posted." },
+};
+const stepInfo = (name: string) => STEP[name] ?? { icon: Circle, short: "", what: "" };
+
+// a video's steps in three easy rows; ideas and practice jobs keep one row
+const PHASES = [
+  { name: "Write", steps: ["script", "voice", "sound"] },
+  { name: "Build", steps: ["scene", "render", "look", "edit"] },
+  { name: "Finish", steps: ["qc", "thumbnail", "metadata", "package"] },
+];
+function phasesOf(job: Job) {
+  if (job.kind !== "video") return [{ name: "Steps", stages: job.stages }];
+  const rows = PHASES.map((p) => ({ name: p.name, stages: job.stages.filter((s) => p.steps.includes(s.name)) }));
+  const rest = job.stages.filter((s) => !PHASES.some((p) => p.steps.includes(s.name)));
+  if (rest.length) rows.push({ name: "More", stages: rest });
+  return rows.filter((r) => r.stages.length);
+}
+
+// share of the work done, by each step's usual weight (the render is most of a video)
+function percent(job: Job) {
+  const weight = new Map(pipelineFor(job.kind).map((d) => [d.name, d.weight]));
+  let all = 0, done = 0;
+  for (const s of job.stages) {
+    const w = weight.get(s.name) ?? 1;
+    all += w;
+    done += w * (s.status === "done" || s.status === "skipped" ? 1 : s.status === "running" ? s.progress : 0);
+  }
+  return all ? Math.round((done / all) * 100) : 0;
+}
+
+const STATE: Record<Stage["status"], { label: string; badge: string; card: string; num: string; icon: string; bar: string }> = {
+  done: { label: "Done", badge: "bg-accent/12 text-accent-soft", card: "border-accent/35 bg-panel text-ink", num: "text-accent-soft", icon: "text-accent-soft", bar: "bg-accent" },
+  running: { label: "Working", badge: "bg-accent-2 text-accent-ink", card: "ring-pulse border-accent-2 bg-panel-2 text-ink", num: "text-[#d9b8ff]", icon: "text-[#d9b8ff]", bar: "bg-accent-2" },
+  queued: { label: "Queued", badge: "bg-chip text-soft", card: "border-line-2 bg-[#0f080f] text-soft", num: "text-dim", icon: "text-dim", bar: "bg-wait" },
+  waiting: { label: "Next", badge: "bg-[#1a0f19] text-dim", card: "border-line bg-[#0f080f] text-muted", num: "text-dim", icon: "text-[#7d6277]", bar: "bg-wait" },
+  failed: { label: "Failed", badge: "bg-bad/15 text-bad", card: "border-bad/60 bg-panel text-ink", num: "text-bad", icon: "text-bad", bar: "bg-bad" },
+  cancelled: { label: "Cancelled", badge: "bg-chip text-dim", card: "border-line bg-[#0f080f] text-muted", num: "text-dim", icon: "text-[#7d6277]", bar: "bg-wait" },
+  skipped: { label: "Skipped", badge: "bg-chip text-dim", card: "border-line bg-[#0f080f] text-muted", num: "text-dim", icon: "text-[#7d6277]", bar: "bg-wait" },
+};
+
+function StepCard({ stage, order, selected, onSelect }: { stage: Stage; order: number; selected: boolean; onSelect: () => void }) {
+  const st = STATE[stage.status];
+  const info = stepInfo(stage.name);
+  const Icon = info.icon;
+  const fill = stage.status === "running" ? Math.max(6, stage.progress * 100) : ["waiting", "queued"].includes(stage.status) ? 0 : 100;
   return (
-    <ol aria-label="Stages" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-x-2 gap-y-3 p-0">
-      {job.stages.map((s) => {
-        const fill = s.status === "running" ? Math.max(6, s.progress * 100) : s.status === "waiting" ? 0 : 100;
+    <li className="flex">
+      <button type="button" onClick={onSelect} aria-pressed={selected}
+        title={`${stage.title}: ${st.label}${stage.note ? ` (${stage.note})` : ""}`}
+        style={{ animationDelay: `${0.05 + order * 0.04}s` }}
+        className={cn("rise flex min-h-[150px] sm:min-h-[176px] w-full cursor-pointer flex-col items-start gap-2.5 rounded-[20px] border p-3.5 sm:p-4 text-left transition-[transform,border-color] duration-200 hover:-translate-y-0.5 motion-reduce:transition-none",
+          st.card, selected && "outline-2 outline-offset-[3px] outline-accent-soft")}>
+        <span className="flex w-full items-center justify-between">
+          <span className={cn("font-display text-[13px] font-extrabold tracking-[0.06em] tabular-nums", st.num)}>{String(stage.idx + 1).padStart(2, "0")}</span>
+          <span className={cn("rounded-full px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.08em]", st.badge)}>{st.label}</span>
+        </span>
+        <Icon size={26} strokeWidth={1.8} aria-hidden="true" className={st.icon} />
+        <span className="font-display text-[15px] font-bold leading-snug">{stage.title}</span>
+        {info.short && <span className="text-[12.5px] leading-snug text-muted">{info.short}</span>}
+        <span className="relative mt-auto block h-[3px] w-full overflow-hidden rounded-full bg-chip">
+          <span className={cn("absolute inset-y-0 left-0 rounded-full transition-[width] duration-500", st.bar)} style={{ width: `${fill}%` }} />
+          {stage.status === "running" && <span aria-hidden="true" className="scan absolute inset-y-0 left-0 w-2/5 bg-[linear-gradient(90deg,transparent,#fbf1f6,transparent)]" />}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function StepRows({ job, selected, onSelect }: { job: Job; selected: number | null; onSelect: (idx: number) => void }) {
+  const rows = phasesOf(job);
+  let order = 0;
+  return (
+    <div className="flex flex-col gap-5">
+      {rows.map((row, r) => {
+        const done = row.stages.filter((s) => s.status === "done" || s.status === "skipped").length;
+        const share = Math.round((done / row.stages.length) * 100);
         return (
-          <li key={s.id}>
-            <button type="button" onClick={() => onSelect(s.idx)} aria-pressed={selected === s.idx}
-              title={`${s.title}: ${s.status}${s.note ? ` (${s.note})` : ""}. Click for its log.`}
-              className={cn("group w-full cursor-pointer rounded-lg pb-1 text-left outline-offset-2", selected === s.idx && "outline-2 outline-accent-soft")}>
-              <span className="block h-1.5 overflow-hidden rounded-full bg-chip">
-                <span className={cn("block h-full rounded-full transition-[width] duration-300", SEG[s.status], s.status === "running" && "animate-pulse")} style={{ width: `${fill}%` }} />
-              </span>
-              <span className={cn("mt-1.5 flex items-center gap-1.5 text-[11.5px] leading-tight", s.status === "waiting" ? "text-dim" : "text-soft", "group-hover:text-ink")}>
-                <span className="tabular-nums text-dim">{s.idx + 1}</span>
-                <span className="truncate">{s.title}</span>
-                {s.status === "failed" && <span className="text-bad">!</span>}
-              </span>
-            </button>
-          </li>
+          <div key={row.name} className="flex flex-wrap items-stretch gap-x-5 gap-y-3">
+            <div className="flex flex-[1_1_150px] flex-col gap-1.5 pt-1.5">
+              <span className="font-display text-[18px] font-bold">{rows.length > 1 ? `${r + 1} · ${row.name}` : row.name}</span>
+              <span className="text-[13px] text-muted">{done === row.stages.length ? "All done" : `${done} of ${row.stages.length} done`}</span>
+              <span className="block h-[3px] w-full max-w-[140px] rounded-full" style={{ background: `linear-gradient(90deg, #ff4d9d ${share}%, #3a2036 ${share}%)` }} />
+            </div>
+            <ol aria-label={`${row.name} steps`} className="m-0 grid min-w-0 flex-[999_1_560px] list-none grid-cols-[repeat(auto-fill,minmax(max(140px,calc((100%-42px)/4)),1fr))] gap-3.5 p-0">
+              {row.stages.map((s) => <StepCard key={s.id} stage={s} order={order++} selected={selected === s.idx} onSelect={() => onSelect(s.idx)} />)}
+            </ol>
+          </div>
         );
       })}
-    </ol>
+    </div>
   );
 }
 
@@ -176,9 +257,11 @@ function StageDetail({ job, stage }: { job: Job; stage: Stage }) {
   const canRetry = !["queued", "running"].includes(job.status) && before;
 
   return (
-    <div className="mt-4 rounded-2xl border border-line bg-bg/60 p-4">
+    <div className="rounded-[20px] border border-line-2 bg-[#0d060d] p-4 sm:p-5">
+      <div className="text-[12px] font-bold uppercase tracking-[0.14em] text-accent-soft">Step {stage.idx + 1}</div>
+      <h3 className="mt-1 font-display text-[21px] font-bold">{stage.title}</h3>
+      {stepInfo(stage.name).what && <p className="mt-1 mb-3 max-w-[760px] text-[14px] leading-relaxed text-soft">{stepInfo(stage.name).what}</p>}
       <div className="flex items-center gap-3 flex-wrap text-[12px]">
-        <span className="text-[13px] font-semibold">{stage.idx + 1}. {stage.title}</span>
         <StatusBadge status={stage.status} />
         <span className="text-dim uppercase">{stage.pool} pool</span>
         <span className="text-dim">try {stage.attempts} of {stage.max_attempts}</span>
@@ -194,81 +277,153 @@ function StageDetail({ job, stage }: { job: Job; stage: Stage }) {
       {stage.error && <div className="mt-2"><ErrorBox error={stage.error} /></div>}
       {retry.error && <div className="mt-2"><ErrorBox error={(retry.error as ApiError).error} /></div>}
       <pre ref={box} className="mt-3 max-h-56 overflow-auto rounded-xl bg-[#08040a] p-3 font-mono text-[11.5px] leading-relaxed text-muted whitespace-pre-wrap">
-        {text || "No log yet."}
+        {text || "No log yet."}{stage.status === "running" && <span className="blink text-accent-soft"> ▍</span>}
       </pre>
     </div>
   );
 }
 
-function JobCard({ job }: { job: Job }) {
+// the big card at the top: one video, its share done, and every step
+function JobFocus({ job }: { job: Job }) {
   const active = job.stages.find((s) => s.status === "running") ?? job.stages.find((s) => s.status === "failed");
   const [selected, setSelected] = useState<number | null>(null);
-  const shown = job.stages.find((s) => s.idx === selected) ?? null;
+  useEffect(() => setSelected(null), [job.id]);
+  const shownIdx = selected ?? active?.idx ?? null;
+  const shown = job.stages.find((s) => s.idx === shownIdx) ?? null;
   const cancel = useMutation({ mutationFn: () => api("POST", `/api/jobs/${job.id}/cancel`) });
   const retry = useMutation({ mutationFn: () => api("POST", `/api/jobs/${job.id}/retry`, {}) });
   const doneCount = job.stages.filter((s) => s.status === "done").length;
+  const pct = percent(job);
+  const live = ["queued", "running"].includes(job.status);
+  const head = job.status === "running" ? "Making now" : job.status === "queued" ? "Waiting to start"
+    : job.status === "failed" ? "Stopped: needs a look" : job.status === "cancelled" ? "Cancelled"
+    : job.review.status === "pending" ? "Done: waiting for your yes" : "Finished";
+  const where = active ? `${active.status === "running" ? "Now" : "Stopped at"}: ${active.title}${active.note ? ` · ${active.note}` : ""}` : `${doneCount} of ${job.stages.length} steps done`;
 
   return (
-    <Card className="p-5">
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <StatusBadge status={job.status} />
-        <span className="font-display text-[15px] font-semibold">{job.title}</span>
-        <span className="text-dim text-[12px]">{job.game_slug}</span>
-        <span className="text-dim/70 font-mono text-[11px]">{job.id}</span>
-        <span className="ml-auto text-dim text-[12px] tabular-nums">
-          {doneCount}/{job.stages.length} stages · {ago(job.created_at)}
-        </span>
-        <Button size="sm" variant="quiet" title="Open the job folder" onClick={() => void window.beera?.openPath(job.folder)}>
-          <FolderOpen size={14} />
-        </Button>
-        {["queued", "running"].includes(job.status) && (
-          <Button size="sm" variant="danger" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-            <Square size={12} /> Cancel
-          </Button>
-        )}
-        {["failed", "cancelled"].includes(job.status) && (
-          <Button size="sm" onClick={() => retry.mutate()} disabled={retry.isPending}>
-            <RotateCcw size={13} /> Retry
-          </Button>
-        )}
+    <section aria-labelledby={`focus-${job.id}`} className="rise relative flex flex-col gap-6 overflow-hidden rounded-[28px] border border-line-2 bg-[linear-gradient(180deg,#170b17,#100710)] p-4 sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <span className={cn("inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.14em]", job.status === "failed" ? "text-bad" : live ? "text-run" : "text-accent-soft")}>
+            <span className={cn("h-2 w-2 rounded-full", job.status === "failed" ? "bg-bad" : live ? "blink bg-accent-2" : "bg-accent")} />{head}
+          </span>
+          <h2 id={`focus-${job.id}`} className="m-0 font-display text-[clamp(22px,3vw,32px)] font-extrabold leading-tight tracking-[-0.02em] break-words">{job.title}</h2>
+          <span className="text-[13.5px] text-muted">
+            {job.game_slug} · {ago(job.created_at)} · <span className="font-mono text-[12px] text-dim">{job.id}</span>
+          </span>
+        </div>
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:flex-nowrap sm:justify-end sm:gap-4">
+          <div className="min-w-0 sm:text-right">
+            <div className="font-display text-[44px] font-extrabold leading-none tabular-nums text-accent-soft">{pct}%</div>
+            <div className="mt-1 max-w-[260px] truncate text-[13px] text-muted max-sm:max-w-[60vw]">{where}</div>
+          </div>
+          <div className="flex gap-2 sm:flex-col">
+            {live && <Button size="sm" variant="danger" onClick={() => cancel.mutate()} disabled={cancel.isPending}><Square size={12} /> Cancel</Button>}
+            {["failed", "cancelled"].includes(job.status) && <Button size="sm" onClick={() => retry.mutate()} disabled={retry.isPending}><RotateCcw size={13} /> Retry</Button>}
+            <Button size="sm" variant="quiet" onClick={() => void window.beera?.openPath(job.folder)}><FolderOpen size={14} /> Folder</Button>
+          </div>
+        </div>
       </div>
-      <StageStrip job={job} selected={selected} onSelect={(i) => setSelected(selected === i ? null : i)} />
+
+      <div role="progressbar" aria-label="Share of the work done" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-chip">
+        <div className={cn("h-full rounded-full bg-accent transition-[width] duration-700", live && "flow-bar")} style={{ width: `${pct}%` }} />
+      </div>
+
+      <StepRows job={job} selected={shownIdx} onSelect={(i) => setSelected(i)} />
+
       {job.rework.history.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-muted">
           {job.rework.history.map((h) => (
             <span key={h.round}><RotateCcw size={12} className="inline -mt-0.5 mr-1 text-accent-soft" />Re-run {h.round}: the checks found <span className="text-ink">{problems(h.checks)}</span>, so <span className="text-ink">{h.target}</span> ran again</span>
           ))}
         </div>
       )}
-      {job.review.status === "pending" && <div className="mt-2 text-[12.5px]"><a href="#approve" className="text-accent-soft">Waiting for your approval</a></div>}
-      {active && !shown && (
-        <div className="mt-2 text-[12px] text-dim">
-          {active.status === "running" ? "Now" : "Stopped at"}: <span className="text-ink">{active.title}</span>
-          {active.note && ` · ${active.note}`}
-          {active.resumes > 0 && <span className="text-run"> · resumed after an interruption</span>}
-          <span className="text-dim/60"> · click a stage for its log</span>
-        </div>
-      )}
-      {job.error && !shown && job.status === "failed" && <div className="mt-2"><ErrorBox error={job.error} /></div>}
-      {shown && <StageDetail job={job} stage={shown} />}
+      {job.review.status === "pending" && <a href="#approve" className={buttonLook({ variant: "primary" }, "self-start")}>Open it on the Approve screen</a>}
+      {job.error && job.status === "failed" && <ErrorBox error={job.error} />}
+      {shown ? <StageDetail key={`${job.id}:${shown.idx}`} job={job} stage={shown} />
+        : <div className="text-[13px] text-dim">Click a step to see what it does and its log.</div>}
       {job.kind === "video" && job.stages.some((s) => s.name === "package" && (s.status === "done" || s.status === "failed")) && <VideoResult job={job} />}
-    </Card>
+    </section>
   );
 }
+
+function MakeCard({ onStart }: { onStart: (tab: "video" | "practice") => void }) {
+  const steps = [
+    ["Pick Story or Gameplay", "Then the game and the length: a short or a 5 to 10 minute video."],
+    ["Write each beat", "What the voice says, and what we see. Or start from one of my ideas."],
+    ["Press Make", "Watch every step in the card above. The video waits for your yes."],
+  ];
+  return (
+    <section aria-labelledby="make-title" className="rise flex min-w-0 flex-[1_1_340px] flex-col gap-5 rounded-[28px] border border-line-2 bg-[#140a14] p-5 sm:p-6" style={{ animationDelay: "0.12s" }}>
+      <div>
+        <h2 id="make-title" className="m-0 font-display text-[21px] font-bold">Make a new video</h2>
+        <p className="mt-1 mb-0 text-[13.5px] text-muted">Three easy steps. I do the voice, the scene, the render and the checks.</p>
+      </div>
+      <ol className="m-0 flex list-none flex-col gap-3 p-0">
+        {steps.map(([t, d], i) => (
+          <li key={t} className="flex items-start gap-3.5">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-accent bg-chip font-display text-[14px] font-bold text-accent-soft">{i + 1}</span>
+            <span className="flex flex-col gap-0.5 pt-1"><strong className="text-[14.5px] font-semibold">{t}</strong><span className="text-[13px] text-muted">{d}</span></span>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap gap-2.5">
+        <Button variant="primary" onClick={() => onStart("video")}><Play size={14} /> Start writing</Button>
+        <a href="#ideas" className={buttonLook()}>Use one of my ideas</a>
+        <Button variant="quiet" onClick={() => onStart("practice")}>Practice job</Button>
+      </div>
+    </section>
+  );
+}
+
+function RecentRow({ job, active, onPick }: { job: Job; active: boolean; onPick: () => void }) {
+  const doneCount = job.stages.filter((s) => s.status === "done").length;
+  return (
+    <li className={cn("rounded-[20px] border transition-colors", active ? "border-accent-soft/45 bg-brand-soft" : "border-line bg-[#120912] hover:border-line-2")}>
+      <button type="button" onClick={onPick} aria-pressed={active} className="flex w-full cursor-pointer flex-col gap-3 rounded-[20px] p-4 text-left">
+        <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5">
+          <StatusBadge status={job.status} />
+          <strong className="min-w-0 flex-[1_1_180px] truncate font-display text-[15px] font-bold">{job.title}</strong>
+          <span className="text-[12.5px] tabular-nums text-dim">{doneCount} of {job.stages.length} steps · {ago(job.created_at)}</span>
+        </span>
+        <span className="flex w-full gap-1" aria-label={`${doneCount} of ${job.stages.length} steps done`}>
+          {job.stages.map((s) => <span key={s.id} className={cn("h-1.5 flex-1 rounded-full", SEG[s.status], s.status === "running" && "animate-pulse")} />)}
+        </span>
+        {job.review.status === "pending" && <span className="text-[12.5px] text-accent-soft">Waiting for your approval</span>}
+      </button>
+    </li>
+  );
+}
+
+// after the change has drawn, so the form or the card above is in view
+const toTop = () => setTimeout(() => document.querySelector("main .overflow-auto")?.scrollTo({ top: 0 }), 60);
 
 export function Jobs() {
   const games = useQuery({ queryKey: ["games"], queryFn: () => api<GameEntry[]>("GET", "/api/games") });
   const jobs = useQuery({ queryKey: ["jobs"], queryFn: () => api<Job[]>("GET", "/api/jobs?limit=50") });
+  const [pick, setPick] = useState<string | null>(null);
+  const [form, setForm] = useState<"video" | "practice" | null>(null);
+  const list = jobs.data ?? [];
+  // the card at the top shows the video you clicked, else the one being made, else the newest one waiting for your yes, else the newest
+  const focus = list.find((j) => j.id === pick) ?? list.find((j) => j.status === "running") ?? list.find((j) => j.status === "queued") ?? list.find((j) => j.review.status === "pending") ?? list[0];
+  const showForm = form ?? (jobs.data && list.length === 0 ? "video" : null);
   return (
-    <div className="pb-10 pt-1 space-y-6">
-      <NewJob games={games.data ?? []} />
-      <div>
-        <SectionTitle>Recent videos</SectionTitle>
-        {jobs.error && <ErrorBox error={(jobs.error as ApiError).error ?? jobs.error} />}
-        <div className="space-y-3">
-          {(jobs.data ?? []).map((j) => <JobCard key={j.id} job={j} />)}
+    <div className="flex flex-col gap-7 pt-1">
+      {showForm && <NewJob games={games.data ?? []} tab={showForm} setTab={setForm} onClose={list.length ? () => setForm(null) : undefined} />}
+      {jobs.error && <ErrorBox error={(jobs.error as ApiError).error ?? jobs.error} />}
+      {focus && <JobFocus key={focus.id} job={focus} />}
+      <div className="flex flex-wrap items-start gap-6">
+        {!showForm && <MakeCard onStart={(t) => { setForm(t); toTop(); }} />}
+        <section aria-labelledby="recent-title" className="rise flex min-w-0 flex-[999_1_520px] flex-col gap-3.5" style={{ animationDelay: "0.2s" }}>
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="recent-title" className="m-0 font-display text-[21px] font-bold">Recent videos</h2>
+            {list.length > 1 && <span className="text-[13px] text-dim">Click one to see its steps above</span>}
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {list.map((j) => <RecentRow key={j.id} job={j} active={j.id === focus?.id} onPick={() => { setPick(j.id); toTop(); }} />)}
+          </ul>
           {jobs.data?.length === 0 && <Empty>No videos yet. Write your first story above and press Make.</Empty>}
-        </div>
+        </section>
       </div>
     </div>
   );
