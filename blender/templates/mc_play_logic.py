@@ -886,14 +886,33 @@ class Story:
             self.problems.append(f"{what}: zombies come out at sunset or night (they burn in daylight)")
             return False
         if self.site.inside(self.cur["pos"]):
-            self.problems.append(f"{what}: the player is inside the house; zombies can't get in")
-            return False
+            # zombies can't get in, so the player goes out to it: to the door, open it, step outside
+            if self.placed.get((self.site.door[0], self.site.door[1], 0)) != "oak_door":
+                self.problems.append(f"{what}: the player is inside the house and there is no door to go out by")
+                return False
+            self._step_out(s["start"])
         return True
+
+    def _step_out(self, t):
+        """From inside the house: to the door, open it, out a step past it. Returns the time outside."""
+        d = self.site.door
+        inner, front = (d[0] + 0.5, d[1] + 1.9, 0.0), (d[0] + 0.5, d[1] - 0.9, 0.0)
+        t = self._walk_to(t, inner)
+        yaw, _ = look_angles(self._eye(), (d[0] + 0.5, d[1] + 0.5, 1.0))
+        self._key(t + 0.2, yaw=yaw, pitch=-0.05)
+        t_open = t + 0.25
+        if self.door_open(t_open) < 0.5:
+            self.door_keys.append((t_open, True))
+            self.sounds.append({"t": round(t_open, 3), "type": "door", "pitch": 0.6})
+        t_out = t_open + 0.3 + math.dist(inner[:2], front[:2]) / WALK
+        self._key(t_open + 0.3)
+        self._key(t_out, pos=front)
+        return t_out
 
     def _approach(self, s, near):
         """The zombie walks up to the player and stops `near` blocks away; the player turns to face it.
         Returns (when it gets there, the way it faces: (x, y))."""
-        t = s["start"]
+        t = max(s["start"], self.keys[-1][0])                      # after stepping out of the house, if he had to
         p = self.cur["pos"]
         path = self.mobs.setdefault("zombie", [])
         here = None

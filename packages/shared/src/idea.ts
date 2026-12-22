@@ -128,9 +128,6 @@ export const Idea = z.object({
     if (s.moment === "hide" && !idea.built && !idea.beats.slice(0, i + 1).some((bb, ii) => bb.shots.some((ss, kk) => ss.part === "door" && (ii < i || kk < k)))) {
       ctx.addIssue({ code: "custom", path: [...at, "moment"], message: 'hide needs the door: set "built": true or build the door first' });
     }
-    if ((s.moment === "fight" || s.moment === "hurt") && idea.beats.slice(0, i + 1).some((bb, ii) => bb.shots.some((ss, kk) => ss.moment === "hide" && (ii < i || kk < k)))) {
-      ctx.addIssue({ code: "custom", path: [...at, "moment"], message: "after hiding the player is inside, where zombies can't get in" });
-    }
     if (s.weather === "rain") ctx.addIssue({ code: "custom", path: [...at, "weather"], message: "gameplay videos have no rain yet" });
     if (s.part) {
       const n = order.indexOf(s.part);

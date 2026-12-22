@@ -100,8 +100,8 @@ describe("the ideas writer", () => {
     bad.built = true; bad.beats[0].shots[0].part = "walls";                    // a built house is not built again
     expect(Idea.safeParse(bad).error?.issues.map((x) => x.message).join(" ")).toMatch(/already built/);
     const late = structuredClone(EXAMPLE_PLAYED) as any;
-    late.beats[5].shots[0].moment = "fight";                                  // after hiding, no zombie can reach him
-    expect(Idea.safeParse(late).error?.issues.map((x) => x.message).join(" ")).toMatch(/after hiding/);
+    late.beats[5].shots[0].moment = "hurt";                                   // after hiding he opens the door and steps out
+    expect(Idea.safeParse(late).success).toBe(true);
     const world = structuredClone(EXAMPLE_IDEA) as any;
     world.beats[0].shots[0].moment = "eat";
     expect(Idea.safeParse(world).error?.issues.map((x) => x.message).join(" ")).toMatch(/moments need the mc_play template/);

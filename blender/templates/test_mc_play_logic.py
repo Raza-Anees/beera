@@ -107,7 +107,7 @@ def check(tl):
     ev = st.events()
     assert ev == sorted(ev, key=lambda e: e["t"])
     kinds = {e["type"] for e in ev}
-    assert {"dig", "break", "plop"} <= kinds or "place" in kinds or {"hit", "eat", "door"} <= kinds, kinds
+    assert {"dig", "break", "plop"} <= kinds or "place" in kinds or {"hit", "door"} <= kinds or "eat" in kinds, kinds
     return st
 
 
@@ -177,4 +177,12 @@ bad = Story(dict(STORY, shots=[shot(0, 5, subject="zombie", moment="fight", time
 assert any("sunset or night" in p for p in bad.problems) and any("food bar is full" in p for p in bad.problems), bad.problems
 assert any("door" in p for p in Story(dict(STORY, built=False, shots=[shot(0, 6, moment="hide")])).problems)
 assert any("already built" in p for p in Story(dict(STORY, shots=[shot(0, 6, part="walls")])).problems)
+# a knock at the door: inside after hiding, the player opens the door and steps out to fight
+KNOCK = dict(STORY, shots=[shot(0, 4, time="sunset"), shot(4, 9, moment="hide", time="night"),
+                           shot(9, 13, subject="zombie", time="night"), shot(13, 19, subject="zombie", moment="fight", time="night"),
+                           shot(19, 22, time="night")])
+knock = check(KNOCK)
+die = next(e["t"] for e in knock.mob_fx["zombie"] if e["kind"] == "die")
+assert 13 < die < 19 and not knock.site.inside(knock.player(die)["pos"]), "he fights outside, at the door"
+assert knock.door_open(die) == 1.0                                           # the door he opened stays open
 print("all mc_play logic checks passed")
