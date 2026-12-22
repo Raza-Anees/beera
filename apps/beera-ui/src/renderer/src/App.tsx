@@ -162,6 +162,8 @@ export function App() {
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="ambient absolute -top-64 -right-40 h-[720px] w-[720px] rounded-full" />
           {view !== "home" && <AmbientScene />}
+          {/* Home draws its butterfly here, so the dust can spread behind the status bar too */}
+          <div id="scene-layer" className="absolute inset-0" />
         </div>
         <header className={cn(PAGE, "relative shrink-0 pt-5 sm:pt-7 pb-4 sm:pb-5 flex flex-wrap items-end justify-between gap-4")}>
           {current.say ? (

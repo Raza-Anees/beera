@@ -56,7 +56,8 @@ function dustRing(n: number) {
 }
 
 /**
- * Home: the orb sits where `orb` is on the page; the wings spread under the wing cards. The canvas covers `box` and a little above and below it.
+ * Home: the orb sits where `orb` is on the page; the wings spread under the wing cards. The canvas fills the
+ * screen's background layer and follows the orb every frame, so nothing above or around the wings cuts it off.
  * Falls back to nothing (the CSS orb stays) without WebGL.
  */
 export function ButterflyScene({ box, orb, onReady }: { box: RefObject<HTMLElement | null>; orb: RefObject<HTMLElement | null>; onReady?: (ok: boolean) => void }) {
@@ -87,26 +88,32 @@ export function ButterflyScene({ box, orb, onReady }: { box: RefObject<HTMLEleme
         ring.rotation.x = 0.35;
         root.add(ring);
 
-        let px = 1, wingPx = 300;
-        return {
-          scene, camera,
-          resize: (w, h) => {
-            px = unitsPerPixel(camera, DIST, h);
-            wingMat.uniforms.uPx!.value = ringMat.uniforms.uPx!.value = renderer.getPixelRatio() * 1.6;
-            // measured from the canvas, which reaches past the wings' box so the dust is never cut off
+        let px = 1, wingPx = 300, W = 0, H = 0;
+        // where the orb is on the canvas right now (the page can scroll under it)
+        const place = () => {
             const b = canvas.current?.getBoundingClientRect(), o = orb.current?.getBoundingClientRect();
-            if (!b || !o) return;
+            const w = W, h = H, span = box.current?.getBoundingClientRect().width ?? w;
+            if (!b || !o || !w) return;
             const cx = o.left + o.width / 2 - b.left, cy = o.top + o.height / 2 - b.top;
             root.position.set((cx - w / 2) * px, -(cy - h / 2) * px, 0);
             const r = 106 * px;                                         // the orb's radius on screen: 106 px
             orbMesh.scale.setScalar(r);
             halo.sprite.scale.setScalar(r * 4.2); halo2.sprite.scale.setScalar(r * 7.5);
             ring.scale.setScalar(r);
-            wingPx = Math.min(w * 0.46, 620);                            // half the wingspan in pixels
+            wingPx = Math.min(span * 0.46, 620);                         // half the wingspan in pixels
             wings.scale.setScalar((wingPx * px) / 3.4);
             wings.position.y = -r * 0.15;
+        };
+        return {
+          scene, camera,
+          resize: (w, h) => {
+            W = w; H = h;
+            px = unitsPerPixel(camera, DIST, h);
+            wingMat.uniforms.uPx!.value = ringMat.uniforms.uPx!.value = renderer.getPixelRatio() * 1.6;
+            place();
           },
           update: ({ t, mouse }) => {
+            place();
             orbU.uTime.value = t;
             wingMat.uniforms.uTime!.value = ringMat.uniforms.uTime!.value = t;
             flap.value = 0.42 * Math.sin(t * 1.15) + 0.12;              // a slow wing beat
@@ -124,8 +131,7 @@ export function ButterflyScene({ box, orb, onReady }: { box: RefObject<HTMLEleme
     }
     return () => stop?.();
   }, [box, orb, onReady]);
-  // taller than the box, and faded at every edge: the dust thins out instead of stopping at a straight line
-  return <canvas ref={canvas} aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-28 -bottom-20 h-[calc(100%+192px)] w-full [mask-image:radial-gradient(ellipse_50%_50%_at_50%_50%,#000_62%,transparent_100%)]" />;
+  return <canvas ref={canvas} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />;
 }
 
 /** The quiet background of the other screens: slow pink and violet dust, and a soft wave of points far back. */

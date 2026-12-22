@@ -2,6 +2,7 @@
 // Left wing "Make" (new video, ideas, plan, games); right wing "Grow" (approve, analytics, proposals, settings).
 // Live: the job being made right now, the videos waiting for a yes, the games, the work pools.
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import { BadgeCheck, CalendarClock, Clapperboard, Gamepad2, LineChart, Plus, Settings2, Sparkles, Wand2 } from "lucide-react";
@@ -99,6 +100,9 @@ export function Home() {
   const l1 = useRef<HTMLElement>(null), l2 = useRef<HTMLElement>(null), r1 = useRef<HTMLElement>(null), r2 = useRef<HTMLElement>(null);
   const wingRefs = useMemo(() => [l1, l2, r1, r2], []);
   const [threeD, setThreeD] = useState(false);                     // the 3D orb and wings draw; the CSS orb steps aside
+  // the screen's background layer (App), found after the first draw
+  const [layer, setLayer] = useState<HTMLElement | null>(null);
+  useEffect(() => setLayer(document.getElementById("scene-layer")), []);
   const onScene = useMemo(() => (ok: boolean) => setThreeD(ok), []);
   const busy = jobs.find((j) => j.status === "running") ?? jobs.find((j) => j.status === "queued");
   const stage = busy?.stages.find((s) => s.status === "running") ?? busy?.stages.find((s) => s.status !== "done");
@@ -126,7 +130,7 @@ export function Home() {
     <div className="mx-auto flex max-w-[1360px] flex-col gap-8 overflow-x-clip pt-2">
       <div ref={box} className="butterfly relative grid items-center gap-x-14 gap-y-7">
         {/* the wires from Beera to each wing, and her two antennae, drawn where they really are */}
-        <ButterflyScene box={box} orb={orb} onReady={onScene} />
+        {layer && createPortal(<ButterflyScene box={box} orb={orb} onReady={onScene} />, layer)}
         <Wires box={box} orb={orb} wings={wingRefs} flowLeft={!!busy} flowRight={waiting > 0} />
 
         <section ref={l1} aria-labelledby="wing-make" className={cn(lobe, pink, "wing-l1 rounded-[160px_28px_36px_28px] bg-[linear-gradient(150deg,rgb(255_77_157/0.16)_0%,rgb(30_16_32/0.92)_55%)] px-7 pb-6 pt-7")}>
