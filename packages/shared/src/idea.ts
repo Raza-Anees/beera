@@ -243,7 +243,7 @@ export const EXAMPLE_PLAYED: IdeaInput = {
   beats: [
     { text: "The sun is going down and my house is finally done.", label: "SUNSET",
       shots: [{ camera: "first_person", time: "sunset" }] },
-    { text: "Something walks out of the trees. A zombie, coming right at me.",
+    { text: "A zombie walks out of the trees and hits me before I turn.",
       shots: [{ camera: "first_person", subject: "zombie", time: "sunset", moment: "hurt" }], sfx: [{ type: "groan", word: "zombie" }] },
     { text: "Okay. Iron sword out. I swing three times and it goes down.", label: "FIGHT",
       shots: [{ camera: "first_person", subject: "zombie", time: "sunset", moment: "fight" }] },

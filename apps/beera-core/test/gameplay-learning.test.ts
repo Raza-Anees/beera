@@ -104,6 +104,10 @@ describe("the ideas writer", () => {
     expect(shotListProblems(said(3, "I'm starving, so I grab my sword and hit it hard again."), "short_30", want).join(" ")).toMatch(/needs a fight moment/);
     expect(shotListProblems(said(0, "A zombie is out there somewhere, I can feel it."), "short_30", want).join(" ")).toMatch(/names a zombie/);
     expect(shotListProblems(said(2, "Sword out. It falls."), "short_30", want).join(" ")).toMatch(/"fight" needs about 12 words/);
+    // the model's FIVE MINUTE HOUSE: a fight on "lights a torch", a screen label, and "Steve" for the player
+    expect(shotListProblems(said(2, "The clock hits zero. I light a torch and wait for the night."), "short_30", want).join(" ")).toMatch(/plays "fight" but its narration doesn't say so/);
+    expect(shotListProblems(said(0, "The sun sets. Text: 5 MINUTES LEFT."), "short_30", want).join(" ")).toMatch(/screen label/);
+    expect(shotListProblems(said(0, "Steve stands in front of an empty field at sunset."), "short_30", want).join(" ")).toMatch(/the player talking: "I", not "Steve"/);
     const bad = structuredClone(EXAMPLE_PLAYED) as any;
     bad.built = false;                                                        // no door to hide behind
     expect(Idea.safeParse(bad).error?.issues.map((x) => x.message).join(" ")).toMatch(/hide needs the door/);

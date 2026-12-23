@@ -360,6 +360,19 @@ export function shotListProblems(idea: Idea, format: string, want?: { kind: (typ
     if (eat && !has("eat")) p.push(`beats.${i}: "${eat[0]}" needs an eat moment in this beat ("moment": "eat").`);
     const bang = said.match(/\b(explodes?|exploded|explosion|blows? up|breaks? (?:through|down|in))\b/);
     if (bang) p.push(`beats.${i}: "${bang[0]}" can't be shown yet; say what we really see.`);
+    // and the other way: a moment the game plays is one the narration tells
+    const tells: Record<string, RegExp> = {
+      fight: /\b(fight|fighting|hit|hitting|swing|swings|sword|strike|kill|kills|drops?|falls?)\b/,
+      hurt: /\b(hits?|hurts?|hurting|ouch|hearts?|health|attacks?|gets me|got me|bites?)\b/,
+      eat: /\b(eat|eats|eating|bread|food|hungry|starving)\b/,
+      hide: /\b(door|inside|in here|hide|hiding|shut|run in)\b/,
+    };
+    for (const m of new Set(b.shots.map((x) => x.moment).filter(Boolean))) {
+      if (!tells[m!]!.test(said)) p.push(`beats.${i}: this beat plays "${m}" but its narration doesn't say so; tell what happens (for ${m}, a line like: ${({ fight: "\"I hit it with my sword\"", hurt: "\"it hits me\"", eat: "\"I eat my bread\"", hide: "\"I run inside and shut the door\"" } as Record<string, string>)[m!]}).`);
+    }
+    // the narration is spoken: no screen labels, and in a played story the player talks
+    if (/\b(text|caption|title card|on screen)\s*:/i.test(b.text)) p.push(`beats.${i}: "${b.text.slice(0, 40)}" has a screen label in the narration; the voice reads every word, so say it as a sentence.`);
+    if (want?.kind === "story" && /^(steve|he)\b/i.test(b.text.trim())) p.push(`beats.${i}: a played story is the player talking: "I", not "${b.text.trim().split(/\s+/)[0]}".`);
   });
   // a moment takes real game time: a beat too short for it can't be played (the scene stage would stop)
   const MOMENT_WORDS = { fight: 12, hurt: 8, hide: 9, eat: 6 } as const;
