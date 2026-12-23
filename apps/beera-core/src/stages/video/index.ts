@@ -8,7 +8,7 @@ import os from "node:os";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { Idea, VOICES, FORMAT_TIMING, BEAT_LIMIT, VideoMetadata, maxWords, minWords, wordCount, slugify, type Fault, type FormatName, type Warning } from "@beera/shared";
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync } from "node:fs";
 import { BeeraError } from "../../errors.ts";
 import type { StageContext, StageFn } from "../../runner.ts";
 import { runTool } from "./proc.ts";
@@ -317,6 +317,19 @@ async function master(ctx: StageContext, src: string, out: string) {
     `${norm}:measured_I=${m1.lufs}:measured_TP=${m1.true_peak}:measured_LRA=${m1.lra}:measured_thresh=${m1.thresh}:offset=${m1.offset}:linear=true,${PEAK_GUARD}`,
     "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]);
   ctx.log(`loudness: ${m1.lufs} LUFS before mastering, target ${TARGET_LUFS}`);
+  // Linear loudnorm only raises a quiet mix as far as the peak ceiling lets it, and the limiter after it takes a
+  // little more off a mix full of sharp hits (sword, poof): THE FIVE MINUTE HOUSE went from -23.1 to -15.2.
+  // Measure the result and make up what is missing, in front of the same limiter (the picture is copied).
+  for (let k = 0; k < 2; k++) {
+    const got = parseLoudness((await ffmpeg(ctx, ["-nostats", "-i", out, "-vn", "-af", `${norm}:print_format=json`, "-f", "null", "-"], { capture: true })).out).lufs;
+    if (!Number.isFinite(got) || Math.abs(got - TARGET_LUFS) <= 0.5) break;
+    const gain = Math.max(-6, Math.min(6, TARGET_LUFS - got));
+    const tmp = out.replace(/\.mp4$/, "_gain.mp4");
+    await ffmpeg(ctx, ["-y", "-loglevel", "error", "-i", out, "-c:v", "copy", "-af", `volume=${gain.toFixed(2)}dB,${PEAK_GUARD}`,
+      "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", tmp]);
+    rmSync(out); renameSync(tmp, out);
+    ctx.log(`loudness: ${got.toFixed(1)} LUFS after mastering, made up ${gain.toFixed(1)} dB`);
+  }
 }
 
 /** Faults put in on purpose, at fixed points of the video, so the quality checks can be tested. */
